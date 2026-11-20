@@ -1,4 +1,5 @@
 # projet-DM
+<<<<<<< HEAD
 
 ## Octroi Décentralisé de Crédit & Analyse de Solvabilité
 
