@@ -222,3 +222,9 @@ Never commit `.env`, virtual environments, raw datasets or large model checkpoin
 - Test individual agents before attempting full integration.
 
 **Current handoff point:** Exploration, cleaning and standalone GRU Transaction Agent work have been completed. The next contributor should start with the Random Forest Profile Agent and Application Agent. The final contributor should then complete the Decision Agent, Coordinator and full system integration.
+
+NOOOOOOOOOOOOOOOOOOOOOTE
+Before starting new work you need to pull the latest main branch so everyone starts from the same version.
+
+You can do that with:
+git pull origin main
