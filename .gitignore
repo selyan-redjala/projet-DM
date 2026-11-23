@@ -11,3 +11,5 @@ models/preprocessing/*
 !data/processed/.gitkeep
 !models/trained/.gitkeep
 !models/preprocessing/.gitkeep
+
+.venv313/
