@@ -18,7 +18,7 @@ Planned architecture:
 
 - `notebooks/01_home_credit_exploration.ipynb` — dataset exploration.
 - `notebooks/02_data_cleaning.ipynb` — cleaning and preprocessing.
-- `notebooks/03_rnn_transactions.ipynb` — GRU Transaction Agent.
+- `agents/transaction_agent/notebooks/03_rnn_transactions.ipynb` — GRU Transaction Agent.
 
 Notebook 1 was worked on locally. Notebooks 2 and 3 were executed using Google Colab through VS Code.
 
@@ -67,22 +67,20 @@ Responsibilities:
 
 ### A. Random Forest Profile Agent
 
-1. Inspect `04_random_forest_profile.ipynb`.
+1. Inspect `agents/profile_agent/notebooks/04_random_forest_profile.ipynb`.
 2. Use applicant information from `application_train.csv`.
 3. Perform feature selection and preprocessing.
 4. Handle missing values and categorical variables.
 5. Train and evaluate a Random Forest classifier.
 6. Use PR-AUC, ROC-AUC, precision, recall and F1.
 7. Save the trained model and preprocessing artifacts.
-8. Implement or complete `src/agents/profile_agent.py`.
+8. Implement or complete the `agents/profile_agent/` module.
 
 Use the same applicant-level train/validation/test split IDs as the Transaction Agent wherever the datasets overlap. Avoid data leakage.
 
 ### B. Application Agent
 
-Inspect and complete:
-
-`src/agents/application_agent.py`
+Inspect and complete the `agents/application_agent/` module.
 
 Responsibilities:
 
@@ -98,17 +96,17 @@ Do not assume that an existing Python file is already fully implemented or teste
 
 Responsibilities:
 
-1. Inspect `05_logistic_regression.ipynb`.
+1. Inspect `agents/decision_agent/notebooks/05_logistic_regression.ipynb`.
 2. Implement the Logistic Regression Decision Agent.
 3. Combine the outputs of the Transaction and Profile Agents.
 4. Define how missing agent outputs are handled.
-5. Complete `src/agents/decision_agent.py`.
-6. Complete and test `src/agents/coordinator_agent.py`.
+5. Implement the `agents/decision_agent/` module.
+6. Implement and test the `agents/coordinator/` module.
 7. Integrate the Application Agent, Transaction Agent, Profile Agent and Decision Agent.
 8. Test the complete workflow using new applicant examples.
 9. Prepare the final demonstration and evaluation.
 
-Also inspect notebooks 6–8 and determine their intended role before relying on them.
+Also inspect notebooks 6–8 and determine their intended role before relying on them (now located at `notebooks/experiments/06_fraud_detection.ipynb`, `notebooks/evaluation/07_model_evaluation.ipynb`, and `notebooks/integration/08_multi_agent_testing.ipynb`).
 
 ## 5. Google Drive — Data and model access
 
@@ -120,7 +118,7 @@ Main folders:
 
 - `data/raw/` — original datasets.
 - `data/processed/` — cleaned and prepared datasets.
-- `data/external/` — additional datasets.
+- `data/external/` — additional datasets (note: the local `data/external/` folder has been removed as it was empty; this Drive folder is separate).
 - `models/trained/` — training checkpoints and previous experiments.
 - `models/final/transaction_agent/` — selected final GRU and its artifacts.
 
@@ -131,6 +129,23 @@ The project uses Home Credit Default Risk data, including `application_train.csv
 Do not upload raw datasets or large model checkpoints to GitHub.
 
 ## 6. Notebook execution and environment setup
+
+### Notebook locations after project reorganization
+
+Notebooks were reorganized during the project restructuring phase:
+
+| Notebook | Location |
+|---|---|
+| `01_home_credit_exploration.ipynb` | `notebooks/01_home_credit_exploration.ipynb` |
+| `02_data_cleaning.ipynb` | `notebooks/02_data_cleaning.ipynb` |
+| `03_rnn_transactions.ipynb` | `agents/transaction_agent/notebooks/03_rnn_transactions.ipynb` |
+| `04_random_forest_profile.ipynb` | `agents/profile_agent/notebooks/04_random_forest_profile.ipynb` |
+| `05_logistic_regression.ipynb` | `agents/decision_agent/notebooks/05_logistic_regression.ipynb` |
+| `06_fraud_detection.ipynb` | `notebooks/experiments/06_fraud_detection.ipynb` |
+| `07_model_evaluation.ipynb` | `notebooks/evaluation/07_model_evaluation.ipynb` |
+| `08_multi_agent_testing.ipynb` | `notebooks/integration/08_multi_agent_testing.ipynb` |
+
+Notebooks 4–8 are currently empty placeholders.
 
 ### Notebook 1 — Local execution
 
@@ -159,7 +174,7 @@ python -m ipykernel install --user --name credit-risk
 
 These notebooks were executed using Google Colab.
 
-1. Open the notebook in VS Code.
+1. Open the notebook in VS Code (at the new paths listed above).
 2. Connect to the Google Colab runtime using the Colab extension, or open the notebook in Google Colab directly.
 3. Mount Google Drive:
 

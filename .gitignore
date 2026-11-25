@@ -1,15 +1,35 @@
+# Virtual environments & caches
 .venv/
+.venv313/
+venv/
+env/
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .ipynb_checkpoints/
 .env
+
+# Large datasets (keep directory placeholders)
 data/raw/*
 data/processed/*
-models/trained/*
-models/preprocessing/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
-!models/trained/.gitkeep
-!models/preprocessing/.gitkeep
+*.csv
+*.parquet
 
-.venv313/
+# Model binaries and large numpy/sklearn artifacts
+models/transaction_agent/*
+models/profile_agent/*
+models/decision_agent/*
+!models/transaction_agent/.gitkeep
+!models/transaction_agent/transaction_preprocessing_config.json
+!models/profile_agent/.gitkeep
+!models/decision_agent/.gitkeep
+*.keras
+*.h5
+*.joblib
+*.pkl
+*.npz
+*.pt
+*.onnx
+*.bin

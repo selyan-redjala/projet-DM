@@ -3,8 +3,10 @@ numpy
 matplotlib
 seaborn
 scikit-learn
+pyarrow
+joblib
+tensorflow
 jupyter
 ipykernel
-joblib
 flask
 pytest

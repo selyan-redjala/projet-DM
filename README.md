@@ -1,66 +1,68 @@
-# projet-DM
-<<<<<<< HEAD
+# Decentralized Credit Allocation & Creditworthiness Analysis
 
-## Octroi Décentralisé de Crédit & Analyse de Solvabilité
+Collaborative university Data Mining project evaluating borrower creditworthiness through a modular multi-agent architecture.
 
-### Project Objective
+## Project Status
 
-Develop a multi-agent credit risk assessment system that evaluates borrower default risk using historical financial information.
+- **Completed:** Exploratory data analysis (`01`), transaction cleaning & split creation (`02`), standalone **GRU Transaction Agent** training/evaluation (`03`), and Python packaging of the **Transaction Agent** (`agents/transaction_agent/`).
+- **Prepared (Not Yet Implemented):** Folder structure and input/output specifications for **Application Agent**, **Profile Agent**, **Decision Agent**, and **Coordinator** (`agents/`).
+- **LLM Integration (Prepared, Provider Deferred):** Provider-agnostic interface (`src/common/llm_base.py`), Transaction Agent prompt scaffolding (`agents/transaction_agent/llm/` & `prompts/`), and architectural proposal (`docs/llm_architecture.md`).
 
-### Datasets
+## Project Structure
 
-- **Home Credit Default Risk:** Main dataset for borrower solvency prediction.
-- **Credit Card Fraud Detection:** Separate auxiliary experiment for fraudulent transaction detection.
+```text
+credit_risk_multi_agent/
+├── agents/
+│   ├── application_agent/      # Planned intake & validation agent (README only)
+│   ├── transaction_agent/      # Implemented GRU Transaction Agent + notebooks/03_rnn_transactions.ipynb
+│   ├── profile_agent/          # Planned Random Forest agent (README + notebooks/04_random_forest_profile.ipynb)
+│   ├── decision_agent/         # Planned Logistic Regression meta-agent (README + notebooks/05_logistic_regression.ipynb)
+│   └── coordinator/            # Planned LangGraph orchestration & website/LLM routing (README only)
+├── data/
+│   ├── raw/                    # Home Credit CSVs (gitignored)
+│   └── processed/              # credit_card_monthly.parquet (gitignored)
+├── models/
+│   ├── transaction_agent/      # Saved .keras, scaler, config, split IDs, evaluation JSON
+│   ├── profile_agent/          # Planned Random Forest artifacts
+│   └── decision_agent/         # Planned Logistic Regression artifacts
+├── notebooks/
+│   ├── 01_home_credit_exploration.ipynb
+│   ├── 02_data_cleaning.ipynb
+│   ├── evaluation/             # 07_model_evaluation.ipynb
+│   ├── experiments/            # 06_fraud_detection.ipynb
+│   └── integration/            # 08_multi_agent_testing.ipynb
+├── scripts/                    # Utility scripts (e.g., rebuild_monthly_dataset.py)
+├── website/                    # Planned Flask UI placeholders
+├── src/
+│   └── common/                 # Shared paths and provider-agnostic LLM interface
+├── tests/                      # Top-level test placeholders
+├── docs/                       # LLM architecture, data/leakage rules & project structure docs
+├── reports/                    # Figures and metrics placeholders
+├── HANDOFF.md                  # Team handoff notes
+├── requirements.txt
+└── .gitignore
+```
 
-The datasets are shared separately through Google Drive. See the data setup instructions before running the notebooks.
+## Setup
 
-### Machine Learning Models
+1. Create and activate a Python virtual environment (Python 3.11–3.13 recommended for TensorFlow compatibility):
+   ```powershell
+   python -m venv .venv313
+   .venv313\Scripts\activate
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
+2. Place raw datasets from shared Google Drive into `data/raw/` and processed `credit_card_monthly.parquet` into `data/processed/`.
+3. Copy the trained Transaction Agent binaries from Google Drive (`/content/drive/MyDrive/credit_risk_project/models/final/transaction_agent/`) into `models/transaction_agent/`:
+   - `transaction_gru_best.keras` (missing locally — required for live GRU inference)
+   - `transaction_agent_final_evaluation.json` (missing locally — optional; metrics also documented in `agents/transaction_agent/config.py`)
 
-1. **RNN — Transaction Agent:** Analyzes applicants' monthly credit-card history.
-2. **Random Forest — Profile Agent:** Analyzes applicant and socio-professional characteristics.
-3. **Logistic Regression — Decision Agent:** Combines model outputs to estimate default risk.
+## Running Tests
 
-### Multi-Agent Architecture
+Run the Transaction Agent test suite from the project root:
 
-1. Application Agent
-2. Transaction Agent
-3. Profile Agent
-4. Decision Agent
-5. Coordinator Agent
+```powershell
+python -m pytest agents/transaction_agent/tests -v
+```
 
-### Technologies
-
-- Python
-- Pandas and NumPy
-- Scikit-learn
-- TensorFlow / Keras
-- Flask
-- HTML, CSS and JavaScript
-
-### Project Structure
-
-- `data/`: Local datasets and processed data
-- `notebooks/`: Data exploration and model experiments
-- `src/`: Models, preprocessing and agents
-- `models/`: Trained models
-- `website/`: Web application
-- `tests/`: Project tests
-- `reports/`: Results and figures
-- `docs/`: Technical documentation
-
-### Project Status
-
-Data preparation and exploratory analysis in progress.
-
-### Setup
-
-1. Clone the repository.
-2. Create and activate a Python virtual environment.
-3. Install dependencies using `pip install -r requirements.txt`.
-4. Download the project datasets from the team's shared storage.
-5. Place the CSV files in `data/raw/`.
-6. Select the project Python environment in VS Code.
-
-### Team
-
-Collaborative university project — Data Mining.
+See [agents/transaction_agent/README.md](agents/transaction_agent/README.md) for usage details and [docs/llm_architecture.md](docs/llm_architecture.md) for the proposed LLM integration options.
