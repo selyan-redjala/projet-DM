@@ -1,3 +1,4 @@
+
 """Transaction Agent: evaluates monthly credit-card history with the trained GRU."""
 
 from __future__ import annotations
@@ -6,7 +7,6 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from agents.transaction_agent.config import (
-    DEFAULT_PROMPT_PATH,
     EVALUATION_REPORT_PATH,
     MODEL_PATH,
     PREPROCESSING_CONFIG_PATH,
@@ -15,10 +15,8 @@ from agents.transaction_agent.config import (
     get_selected_threshold,
     load_evaluation_report,
 )
-from agents.transaction_agent.llm.llm_service import TransactionLLMService
 from agents.transaction_agent.model import TransactionGRUModel
 from agents.transaction_agent.preprocessing import TransactionInput, TransactionPreprocessor
-from src.common.llm_base import BaseLLMService
 
 
 class TransactionAgent:
@@ -30,7 +28,7 @@ class TransactionAgent:
     3. Apply the saved preprocessing pipeline (median imputation, signed log1p, RobustScaler).
     4. Load the pre-trained GRU model (``transaction_gru_best.keras``) without retraining.
     5. Classify default risk using the validation-selected threshold (0.6220235).
-    6. Optionally prepare a grounded prompt for an LLM explanation layer.
+    6. Return structured prediction results for downstream agents.
     """
 
     def __init__(
@@ -40,8 +38,6 @@ class TransactionAgent:
         config_path: Path | str = PREPROCESSING_CONFIG_PATH,
         evaluation_report_path: Path | str = EVALUATION_REPORT_PATH,
         threshold: Optional[float] = None,
-        llm_service: Optional[BaseLLMService] = None,
-        prompt_path: Path | str = DEFAULT_PROMPT_PATH,
     ) -> None:
         self.preprocessor = TransactionPreprocessor(
             config_path=config_path,
@@ -53,10 +49,6 @@ class TransactionAgent:
             float(threshold)
             if threshold is not None
             else get_selected_threshold(self.evaluation_report_path)
-        )
-        self.llm = TransactionLLMService(
-            llm_service=llm_service,
-            prompt_path=prompt_path,
         )
 
     def get_evaluation_summary(self) -> Dict[str, Any]:
@@ -81,15 +73,13 @@ class TransactionAgent:
         self,
         records: TransactionInput,
         applicant_id: Optional[int] = None,
-        user_prompt: Optional[str] = None,
-        include_llm_explanation: bool = False,
         raise_on_missing_model: bool = True,
     ) -> Dict[str, Any]:
         """Evaluate an applicant's transaction history and return structured risk output."""
         sequence, metadata = self.prepare_input(records, applicant_id=applicant_id)
 
         if not metadata["has_history"] or sequence is None:
-            result: Dict[str, Any] = {
+            return {
                 "agent": "transaction_agent",
                 "status": "no_history",
                 "applicant_id": applicant_id,
@@ -105,18 +95,13 @@ class TransactionAgent:
                     "model_available_locally": self.model.is_available_locally,
                 },
             }
-            if include_llm_explanation or user_prompt:
-                result["llm_explanation"] = self.llm.explain_prediction(
-                    result, user_prompt=user_prompt
-                ).to_dict()
-            return result
 
         try:
             prob = float(self.model.predict_proba(sequence)[0])
         except (FileNotFoundError, ImportError) as exc:
             if raise_on_missing_model:
                 raise
-            result = {
+            return {
                 "agent": "transaction_agent",
                 "status": "model_unavailable",
                 "applicant_id": applicant_id,
@@ -133,17 +118,12 @@ class TransactionAgent:
                     "error": str(exc),
                 },
             }
-            if include_llm_explanation or user_prompt:
-                result["llm_explanation"] = self.llm.explain_prediction(
-                    result, user_prompt=user_prompt
-                ).to_dict()
-            return result
 
         predicted_class = int(prob >= self.threshold)
         risk_label = (
             "Payment difficulties" if predicted_class == 1 else "No payment difficulties"
         )
-        result = {
+        return {
             "agent": "transaction_agent",
             "status": "predicted",
             "applicant_id": applicant_id,
@@ -159,8 +139,3 @@ class TransactionAgent:
                 "model_available_locally": self.model.is_available_locally,
             },
         }
-        if include_llm_explanation or user_prompt:
-            result["llm_explanation"] = self.llm.explain_prediction(
-                result, user_prompt=user_prompt
-            ).to_dict()
-        return result
