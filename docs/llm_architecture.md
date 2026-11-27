@@ -1,3 +1,9 @@
+> **Historical design note.** This file records the original plan. The
+> implemented platform uses a deterministic Python coordinator (no LangGraph)
+> and an optional Ollama explanation adapter (no Gemini). See
+> [architecture.md](architecture.md), [orchestration_decision.md](orchestration_decision.md)
+> and [ollama_setup.md](ollama_setup.md) for the current implementation.
+
 # Future LangGraph & Gemini Architecture
 
 **Project:** Decentralized Credit Allocation & Creditworthiness Analysis

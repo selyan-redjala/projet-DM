@@ -1,3 +1,9 @@
+> **Status note.** This file describes the notebook/artifact layout. The
+> "Planned Profile Agent" and "Planned Decision Agent" labels below are
+> historical; both agents are implemented, along with the coordinator, backend
+> and frontend. See [architecture.md](architecture.md) and the root
+> [README.md](../README.md).
+
 # Project Structure & Artifact Reference
 
 ## 1. Notebook Organization

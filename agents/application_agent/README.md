@@ -1,33 +1,42 @@
 # Application Agent
 
-**Status:** Not yet implemented (placeholder documentation only).
+**Status: implemented.** Deterministic intake validation for the integrated platform.
 
-## Planned Responsibility
+## Responsibility
 
-The Application Agent will serve as the entry-level intake and validation agent for borrower applications. Its planned responsibilities (from `HANDOFF.md`) are:
+The Application Agent is the entry point of the coordinator pipeline. It validates
+raw loan application records before they reach any predictive model. It does not
+train or load a model.
 
-- Receive raw loan application records (matching Home Credit's `application_train.csv` schema or website form submissions).
-- Validate required fields, data types, and reasonable value ranges.
-- Handle missing, malformed, or invalid application values consistently without silently corrupting records.
-- Prepare and normalize the validated applicant record into the structured schema expected by the **Profile Agent** and **Coordinator**.
+- Accepts an applicant record as a dictionary with optional `SK_ID_CURR`.
+- Rejects the training label `TARGET` explicitly; it is never a valid input.
+- Reports missing required fields, type problems, and out-of-range values.
+- Converts missing values into a structured warning list rather than silently
+  filling them with fabricated numbers.
+- Returns a normalized record plus `status` (`valid`, `valid_with_warnings`, or
+  `invalid`) and an audit trail in `warnings`.
 
-## Expected Inputs
+## Public interface
 
-- **Applicant Application Payload (`dict` / `pd.DataFrame`):**
-  - Identifier: `SK_ID_CURR` (optional for new website applicants)
-  - Socio-demographic, income, loan, and employment fields from `application_train.csv` (e.g., `AMT_INCOME_TOTAL`, `AMT_CREDIT`, `AMT_ANNUITY`, `NAME_CONTRACT_TYPE`, `CODE_GENDER`, `DAYS_BIRTH`, `DAYS_EMPLOYED`, etc.)
-- **Optional Credit-Card History Reference:**
-  - `SK_ID_CURR` or attached monthly transaction records to be routed by the Coordinator to the Transaction Agent.
+```python
+from agents.application_agent.agent import ApplicationAgent
 
-## Expected Outputs
+agent = ApplicationAgent()
+result = agent.validate({"SK_ID_CURR": 100007, "AMT_CREDIT": 100000})
+print(result["status"], result["warnings"])
+```
 
-- **Validated Application Package (`dict`):**
-  - `status`: validation outcome (e.g., `"valid"`, `"valid_with_warnings"`, `"invalid"`)
-  - `applicant_id`: applicant identifier
-  - `validated_profile_features`: cleaned dictionary/DataFrame ready for the Profile Agent
-  - `missing_fields` / `validation_errors`: explicit audit trail of missing or rejected fields
+`ApplicationAgent` has no dependency on TensorFlow, LLM providers, or network
+access. The authoritative server-side `TARGET` check is also implemented in
+`backend/schemas.py`; the frontend performs a usability-only duplicate check.
 
-## Implementation Notes
+## Tests
 
-- Do not assume any completed logic yet.
-- Future implementation should align feature validation with the feature set selected in `agents/profile_agent/notebooks/04_random_forest_profile.ipynb`.
+`agents/application_agent/tests` covers valid records, missing fields,
+`TARGET` rejection, normalization and audit-trail behavior. Run with:
+
+```powershell
+.venv313\Scripts\python.exe -m pytest agents/application_agent/tests -q
+```
+
+See [platform architecture](../../docs/architecture.md) for the full flow.

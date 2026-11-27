@@ -1,36 +1,62 @@
-# Coordinator Agent (LangGraph Orchestrator)
+# Coordinator
 
-**Status:** Not yet implemented (placeholder documentation only).
+**Status: implemented as a deterministic Python orchestrator.** LangGraph was
+evaluated and intentionally not adopted; see
+[the orchestration decision](../../docs/orchestration_decision.md).
 
-## Planned Responsibility
+## Responsibility
 
-The Coordinator Agent is the fifth agent in the architecture. Rather than training its own predictive ML model, it will use a **LangGraph** workflow to orchestrate the four specialized agents and route optional natural-language explanations through a separate **Gemini** LLM service (see `docs/llm_architecture.md`).
+The Coordinator runs the fixed multi-agent workflow and returns one structured
+result that the API and frontend can render directly.
 
-Planned responsibilities:
+```text
+ApplicationAgent.validate
+        → ProfileAgent.predict
+        → TransactionAgent.predict  (or explicit no_history)
+        → DecisionAgent.predict     (only when both probabilities exist)
+        → BusinessPolicy.decide
+        → ExplanationService.explain (optional provider, deterministic fallback)
+```
 
-- Receive an applicant evaluation request (and optional natural-language prompt from `website/`).
-- Invoke the **Application Agent** to validate and structure raw applicant data.
-- Route validated profile data to the **Profile Agent** and monthly credit-card history (if present) to the **Transaction Agent** (supporting `status = "no_history"` gracefully).
-- Pass both agents' outputs to the **Decision Agent** to obtain the final ML-based credit risk decision.
-- Optionally invoke the separate Gemini LLM service with read-only ML outputs and the user's prompt to produce an explanation—without allowing the LLM to alter ML predictions or thresholds.
+## Public interface
 
-## Expected Inputs
+```python
+from agents.coordinator.coordinator import Coordinator
 
-- **Evaluation Request (`dict`):**
-  - `applicant_data`: application fields (for Application/Profile agents)
-  - `transaction_history`: optional credit-card transaction history (for Transaction Agent)
-  - `user_prompt`: optional natural-language question or instruction entered on the website
+coordinator = Coordinator()
+result = coordinator.evaluate({
+    "applicant_id": 100007,
+    "applicant_data": {"AMT_CREDIT": 100000},
+    "transaction_history": None,
+})
+print(result["statuses"], result["business_recommendation"])
+```
 
-## Expected Outputs
+`Coordinator.evaluate()` never mutates its request. It maps upstream
+`default_probability` fields to the Decision Agent's exact three-feature
+contract (`profile_default_probability`, `transaction_default_probability`,
+`has_transaction_history`). Missing history passes `None`, never `0.0`.
 
-- **System Response (`dict`):**
-  - `applicant_id`: applicant identifier
-  - `application_validation`: summary from Application Agent
-  - `transaction_assessment`: output from Transaction Agent (`predicted` or `no_history`)
-  - `profile_assessment`: output from Profile Agent
-  - `final_decision`: output from Decision Agent
-  - `explanation`: optional grounded natural-language explanation from the Gemini LLM service (or `not_configured` when no `GOOGLE_API_KEY` is set)
+## Policy
 
-## Notebook Reference
+`agents/coordinator/policy.py` implements `configurable_educational_policy_v1`:
+approve at or below `threshold - 0.02`, reject at or above `threshold + 0.05`,
+manual review in between or when any agent is degraded. The rule is explicitly
+educational and configurable; it does not change model probabilities. See
+[business policy](../../docs/business_policy.md).
 
-- Integration notebook: `notebooks/integration/08_multi_agent_testing.ipynb` (currently empty placeholder).
+## Degradation behavior
+
+- No history → `no_history` status, Decision Agent still uses the history flag.
+- History without usable probability → Decision Agent skipped, manual review.
+- Artifact or model errors → recorded in the agent block, manual review, explicit warning.
+- Explanation provider unavailable → deterministic grounded explanation; policy recommendation preserved.
+
+## Tests
+
+`agents/coordinator/tests` covers the full chain, no-history routing, degraded
+states, policy boundaries and explanation isolation:
+
+```powershell
+.venv313\Scripts\python.exe -m pytest agents/coordinator/tests -q
+```
