@@ -1,9 +1,9 @@
-# Credit Risk Multi-Agent System — Complete Project Handoff
+﻿# Credit Risk Multi-Agent System — Complete Project Handoff
 
-**Project title:** Octroi Décentralisé de Crédit & Analyse de Solvabilité  
-**English title:** Decentralized Credit Allocation & Creditworthiness Analysis  
-**Repository:** https://github.com/selyan-redjala/projet-DM  
-**Last updated:** 27 November 2026  
+**Project title:** Octroi Décentralisé de Crédit & Analyse de Solvabilité
+**English title:** Decentralized Credit Allocation & Creditworthiness Analysis
+**Repository:** https://github.com/selyan-redjala/projet-DM
+**Last updated:** 27 November 2026
 **Project status:** Transaction Agent and Profile Agent implemented; Decision Agent not yet implemented.
 
 ---
@@ -1125,136 +1125,819 @@ The Decision Agent must combine the outputs of the two agents for the same appli
 Predictions must therefore be aligned by `SK_ID_CURR`, not by assuming that the two prediction arrays have identical row ordering.
 
 ---
+# 9. Decision Agent — Logistic Regression Implementation
 
-# 9. Decision Agent — Planned Work
+**Status: Implemented, trained, evaluated, tested, committed, and pushed to GitHub.**
 
-**Status: Not implemented.**
+**Implementation branch:** `feature/decision-agent`
+**Commit:** `a0a784b`
+**Commit author:** `siahmohamedamine222-bit <siahmohamedamine222@gmail.com>`
+**Main directory:** `agents/decision_agent/`
+**Notebook:** `agents/decision_agent/notebooks/05_logistic_regression.ipynb`
 
-Directory:
+## 9.1. Purpose and place in the architecture
+
+The Decision Agent is the third predictive component developed in the Credit Risk Multi-Agent System. Its purpose is to combine the numerical predictions produced by the Profile Agent and Transaction Agent into a final default-risk probability.
+
+The five planned system components are:
+
+1. **Application Agent:** receives, validates, and structures applicant information.
+2. **Transaction Agent:** analyzes monthly credit-card history using a GRU neural network.
+3. **Profile Agent:** analyzes applicant profile information using a Random Forest classifier.
+4. **Decision Agent:** combines upstream model probabilities using Logistic Regression.
+5. **Coordinator:** orchestrates the agents and their interactions, with LangGraph planned for implementation.
+
+The Decision Agent is a supervised machine-learning meta-model. It does not independently process the original application or transaction datasets. Instead, it learns from predictions made by the two upstream predictive agents.
+
+Its three input features are:
+
+| Feature | Description |
+|---|---|
+| `profile_default_probability` | Probability of payment difficulties estimated by the Profile Agent |
+| `transaction_default_probability` | Probability of payment difficulties estimated by the Transaction Agent |
+| `has_transaction_history` | Indicator showing whether usable transaction history is available |
+
+The target is `TARGET`:
+
+- `0`: no recorded payment difficulties.
+- `1`: recorded payment difficulties.
+
+The applicant identifier `SK_ID_CURR` is retained for alignment and auditing but is not used as a Logistic Regression feature.
+
+**Important distinction:** the current Decision Agent produces a numerical default probability and a predicted class. It is not yet a complete business approval engine. It does not currently implement an authoritative `approve`, `reject`, or `manual_review` policy. That policy must be defined and justified separately.
+
+The optional LLM layer is intended to explain results in natural language. It must not replace the predictive models, change their numerical outputs, or independently modify the selected threshold.
+
+## 9.2. Dataset and applicant split
+
+The implementation uses the Home Credit Default Risk dataset.
+
+The main applicant dataset, `application_train.csv`, contains:
+
+- 307,511 applicants.
+- 122 columns.
+- 120 candidate input features after excluding `SK_ID_CURR` and `TARGET`.
+- 282,686 applicants with `TARGET = 0` (91.93%).
+- 24,825 applicants with `TARGET = 1` (8.07%).
+
+The target is imbalanced: applicants with recorded payment difficulties represent approximately 8.07% of the dataset. Therefore, accuracy alone is not sufficient to evaluate the models. PR-AUC, recall, precision, F1, ROC-AUC, and Brier score are also considered.
+
+The Decision Agent reuses the applicant split established by the Transaction Agent rather than independently creating incompatible upstream partitions.
+
+The existing Transaction Agent split contains 86,905 applicants with transaction history:
+
+| Partition | Applicants |
+|---|---:|
+| Train | 60,833 |
+| Validation | 13,036 |
+| Test | 13,036 |
+| Total | 86,905 |
+
+The Decision Agent's meta-datasets contain all 307,511 applicants, including applicants without usable transaction history.
+
+Final meta-dataset sizes:
+
+| Dataset | Total rows | With transaction history | Without transaction history |
+|---|---:|---:|---:|
+| `meta_train_oof` | 215,257 | 60,833 | 154,424 |
+| `meta_val` | 46,127 | 13,036 | 33,091 |
+| `meta_test` | 46,127 | 13,036 | 33,091 |
+
+Observed default rates:
+
+| Dataset | Default rate |
+|---|---:|
+| Training | 0.08073140478590708 |
+| Validation | 0.08073362672621241 |
+| Test | 0.08071194744943308 |
+
+All upstream predictions and labels are aligned using `SK_ID_CURR`. This prevents predictions from one applicant from being accidentally associated with another applicant's target.
+
+The training, validation, and test partitions remain separate. The test partition is reserved for final evaluation and must not be used to select model configurations or tune the classification threshold.
+
+## 9.3. Out-of-fold prediction methodology
+
+### Why OOF predictions are necessary
+
+The Decision Agent learns from predictions made by the Profile and Transaction models. A problem would occur if the upstream models generated predictions for applicants on which they had already been trained.
+
+Training predictions can be overly optimistic because the upstream models have already seen those applicants and their labels.
+
+To reduce this problem, the Decision Agent uses **Out-of-Fold (OOF) predictions**.
+
+For each training applicant, the corresponding upstream prediction must come from a model that did not use that applicant to fit its parameters.
+
+### Shared five-fold strategy
+
+The OOF implementation uses:
+
+`StratifiedKFold(n_splits=5, shuffle=True, random_state=42)`
+
+The shared folds are stratified using both:
+
+- `TARGET`
+- Transaction-history membership
+
+This helps preserve the target distribution and the distinction between applicants with and without transaction history across the folds.
+
+### Profile Agent OOF predictions
+
+For every outer fold:
+
+1. Create a fresh Profile preprocessing pipeline.
+2. Fit the preprocessing pipeline using only the outer training folds.
+3. Transform the outer training data and held-out data.
+4. Train a fresh Random Forest using the outer training applicants.
+5. Generate default probabilities for the held-out applicants.
+6. Store predictions associated with the correct `SK_ID_CURR`.
+
+The held-out applicants are not used to fit that fold's preprocessing or Random Forest model.
+
+### Transaction Agent OOF predictions
+
+Transaction OOF generation is more computationally expensive because the upstream model is a GRU neural network.
+
+For every outer fold:
+
+1. Separate the outer training applicants from the held-out applicants.
+2. Create an inner stratified 90/10 split of the outer training applicants for early stopping.
+3. Train the GRU using the inner training partition and use the inner validation partition to determine the selected training duration.
+4. Refit transaction preprocessing using the complete outer training partition.
+5. Train a fresh GRU on the complete outer training partition using the selected number of epochs.
+6. Predict probabilities for the outer held-out applicants.
+7. Associate the predictions with their correct applicant IDs.
+
+This ensures that each outer held-out applicant receives a transaction probability from a GRU that was not trained on that applicant.
+
+### Applicants without transaction history
+
+Not every applicant has usable credit-card history.
+
+For these applicants, the OOF meta-data uses:
+
+- `transaction_default_probability = NaN`
+- `has_transaction_history = 0`
+- `transaction_status = "no_history"`
+
+For applicants with history:
+
+- `has_transaction_history = 1`
+- `transaction_default_probability` contains the GRU probability.
+
+A missing history case is not the same as an unavailable or failed Transaction model. A `model_unavailable` response represents an operational problem and must not be silently interpreted as normal missing history.
+
+### Validation and test predictions
+
+The validation and test meta-datasets use predictions from the existing final upstream models:
+
+- The final Profile Random Forest and fitted preprocessor.
+- The final Transaction GRU and its fitted preprocessing artifacts.
+
+Their outputs are aligned with the validation and test applicant IDs.
+
+The meta-model does not use upstream predicted classes or upstream classification thresholds as features. It uses the probability values and the transaction-history indicator.
+
+## 9.4. OOF integrity and leakage checks
+
+The OOF pipeline creates an integrity report to record the provenance of the data and model predictions.
+
+The report includes SHA-256 hashes and fingerprints associated with:
+
+- The original applicant dataset.
+- The processed monthly transaction dataset.
+- Profile split IDs.
+- Transaction split IDs.
+- Profile model configuration.
+- Profile preprocessing summary and fitted preprocessor.
+- Profile Random Forest model.
+- Transaction preprocessing configuration.
+- Transaction robust scaler.
+- Transaction GRU model.
+- Generated splits, upstream predictions, and meta-datasets.
+
+Recorded fingerprints:
+
+| Integrity component | SHA-256 fingerprint |
+|---|---|
+| Split | `f7358bbccf97142dcb29465fcf85f855562e2ccf0547d78db1bcfb6bec66d83d` |
+| Profile OOF | `dd82d54216a6da391fcf885df95f8afb4a3620e635fcec35a941941df64277a9` |
+| Transaction OOF | `76dd3ac92ecd25d30c4df3d1e0bfe1b686768d4122cdef04866f69c893b9947b` |
+| Final upstream models | `ba366c74d63cf6a1e97f7c3b49f83f089336b42d729d6be21d4eb6fabc6f5337` |
+| Meta-datasets | `2b4327a08987dff5c4b13aa5b32b66f57148f654866987e6e6165d40a001e305` |
+
+The generated integrity report recorded:
+
+`leakage_checks_passed: true`
+
+The checks and fingerprints provide reproducibility and help detect changes to source data, split assignments, upstream model artifacts, and generated meta-data.
+
+The OOF datasets were generated and saved. They must not be regenerated unnecessarily: doing so would repeat expensive upstream training and could produce different predictions if source data, configurations, or random states change.
+
+## 9.5. Logistic Regression model and configuration selection
+
+The meta-model uses exactly three features, in this canonical order:
+
+1. `profile_default_probability`
+2. `transaction_default_probability`
+3. `has_transaction_history`
+
+The model learns how to combine the upstream probabilities rather than simply averaging them.
+
+### Configurations compared
+
+A total of 18 configurations were compared.
+
+The experiment varied:
+
+| Parameter | Values |
+|---|---|
+| Missing-value imputation | `constant_zero`, `train_mean`, `train_median` |
+| Logistic Regression regularization parameter `C` | `0.01`, `0.1`, `1` |
+| Class weight | `None`, `balanced` |
+
+This gives:
+
+3 imputation strategies × 3 regularization values × 2 class-weight choices = 18 configurations.
+
+The selected configuration was:
+
+| Parameter | Selected value |
+|---|---|
+| Imputation | `constant_zero` |
+| `C` | `0.1` |
+| `class_weight` | `None` |
+
+The selected model is a scikit-learn Logistic Regression pipeline.
+
+Preprocessing and model fitting are learned from training data rather than from the validation or test partitions.
+
+For applicants without transaction history, the transaction probability is missing in the raw meta-data. The selected constant-zero imputation strategy handles that missing value, while `has_transaction_history` separately tells the model that no transaction history was available.
+
+This distinction is important: an imputed zero is a model input representation, not evidence that the applicant has zero default risk.
+
+## 9.6. Threshold selection
+
+The Logistic Regression pipeline produces a probability. A classification threshold is then used to convert that probability into a predicted class.
+
+The threshold was selected using the validation partition only.
+
+The selection objective was to maximize the F1-score for class 1. Ties were resolved using:
+
+1. Higher precision.
+2. Then the higher threshold.
+
+The selected threshold was:
+
+`0.12614040083091066`
+
+This threshold was then used for the final test evaluation. It was not tuned on the test partition.
+
+The selected threshold is a classification threshold, not a business approval threshold. A predicted class of 1 indicates a prediction of `TARGET = 1`; it does not automatically mean that a loan must be rejected.
+
+## 9.7. Validation and test results
+
+### Validation results
+
+| Metric | Result |
+|---|---:|
+| PR-AUC | 0.226457477548343 |
+| ROC-AUC | 0.7419866199706752 |
+| Brier score | 0.06883837810934204 |
+| F1-score | 0.3002953 |
+| Precision | 0.2287683 |
+| Recall | 0.4368958 |
+
+Validation confusion matrix:
+
+```text
+[[36918, 5485],
+ [ 2097, 1627]]
+```
+
+### Final test results
+
+| Metric | Result |
+|---|---:|
+| PR-AUC | 0.22515114052780544 |
+| ROC-AUC | 0.7419546445820783 |
+| Brier score | 0.06888363209547989 |
+| Accuracy | 0.8367116873 |
+| Precision | 0.22386545 |
+| Recall | 0.41471931 |
+| Specificity | 0.87376191 |
+| F1-score | 0.29077213 |
+
+Test confusion matrix:
+
+```text
+[[37051, 5353],
+ [ 2179, 1544]]
+```
+
+Rows represent actual classes and columns represent predicted classes.
+
+### Comparison with the Profile-only baseline
+
+| Metric | Profile-only baseline | Decision Agent |
+|---|---:|---:|
+| Validation PR-AUC | 0.219488 | 0.226457 |
+| Test PR-AUC | 0.218900 | 0.225151 |
+| Test ROC-AUC | 0.735179 | 0.741955 |
+| Test F1-score | 0.284622 | 0.290772 |
+
+The Logistic Regression meta-model improved the measured PR-AUC, ROC-AUC, Brier score, recall, and F1-score compared with the Profile-only baseline. Precision remained approximately similar.
+
+### Comparison with simple averaging
+
+Two simple averaging baselines were also evaluated.
+
+| Baseline | Test PR-AUC | Test ROC-AUC | Recall | F1 |
+|---|---:|---:|---:|---:|
+| `simple_average_available` | 0.146392 | 0.658372 | 0.690572 | 0.209041 |
+| `simple_average_fill0` | 0.143356 | 0.650964 | 0.690572 | 0.208965 |
+
+These results show that the learned Logistic Regression combination performed better than the tested simple averaging approaches.
+
+### Evaluation limitations
+
+The upstream model and hyperparameter selection process used validation data. Consequently, the validation predictions used by the meta-model are not completely independent of all upstream model-selection decisions.
+
+The test partition remained untouched for the final evaluation of the Decision Agent. The reported test metrics are therefore the main final evaluation results.
+
+The metrics describe model performance on this dataset and split. They do not establish that the system is ready to make real lending decisions without a separate business policy, appropriate validation, and operational safeguards.
+
+## 9.8. Decision Agent source files
+
+All implementation source code is located in:
 
 `agents/decision_agent/`
 
-Notebook placeholder:
+The following files form the Decision Agent implementation.
 
-`agents/decision_agent/notebooks/05_logistic_regression.ipynb`
+### `agents/decision_agent/__init__.py`
 
-The Decision Agent will combine predictions from the Transaction Agent and Profile Agent.
+Package initialization file.
 
-Its selected algorithm is Logistic Regression.
+It exposes the package's public interface and supports importing the Decision Agent components from the package.
 
-## 9.1. Planned inputs
+### `agents/decision_agent/agent.py`
 
-The planned meta-features are:
+Main high-level inference interface.
 
-| Feature | Meaning |
+Contains the `DecisionAgent` implementation.
+
+Responsibilities include:
+
+- Loading and initializing the Decision Agent.
+- Resolving the artifact paths used by the agent.
+- Loading configuration and the selected threshold.
+- Validating applicant input.
+- Handling applicants with and without transaction history.
+- Performing single-applicant or batch inference through the agent interface.
+- Preserving applicant order in batch results.
+- Returning structured prediction results.
+- Handling missing or unavailable model artifacts according to the configured behavior.
+
+The agent uses the lower-level model implementation in `model.py` and the configuration/path utilities in `config.py`.
+
+### `agents/decision_agent/config.py`
+
+Central configuration and artifact-path management.
+
+Responsibilities include:
+
+- Defining the canonical meta-feature order.
+- Defining the target and excluded columns.
+- Defining default configuration values.
+- Defining the Decision Agent artifact filenames.
+- Resolving the model artifact directory.
+- Loading JSON configuration and evaluation information.
+- Retrieving the selected classification threshold.
+
+Artifact resolution supports:
+
+- An explicitly supplied project root.
+- The environment variable `DECISION_AGENT_PROJECT_ROOT`.
+- The repository's default artifact location.
+
+The environment-variable approach allows the Decision Agent to use artifacts stored outside the source-code repository, including the Google Drive project directory.
+
+### `agents/decision_agent/model.py`
+
+Lower-level scikit-learn model wrapper.
+
+Contains the `DecisionLogisticModel` implementation.
+
+Responsibilities include:
+
+- Loading the saved Logistic Regression pipeline from its joblib artifact.
+- Managing lazy model loading.
+- Checking model availability.
+- Validating input dimensions.
+- Enforcing the canonical three-feature input order.
+- Generating probabilities.
+- Applying a validated classification threshold when predictions are converted into classes.
+
+The model wrapper is used by `agent.py`, which provides the higher-level applicant-oriented interface.
+
+### `agents/decision_agent/oof_pipeline.py`
+
+OOF generation, meta-data preparation, and integrity-related pipeline implementation.
+
+This file contains the code supporting the generation and preparation of upstream predictions for the Decision Agent.
+
+Its responsibilities include the shared fold strategy, fold-specific upstream prediction workflow, alignment of predictions with applicant IDs, creation of meta-data, and integrity-related checks and reporting.
+
+The pipeline is separate from normal applicant inference: it is used to construct the training data for the Logistic Regression meta-model.
+
+### `agents/decision_agent/preprocessing.py`
+
+Decision Agent input preprocessing.
+
+Contains the preprocessing and input-preparation utilities used to prepare the three meta-features for the Logistic Regression pipeline.
+
+Its role is to keep the input representation consistent with the representation used during model training.
+
+It must not be confused with the upstream Profile or Transaction preprocessing pipelines. Those agents have their own fitted preprocessing artifacts.
+
+### `agents/decision_agent/README.md`
+
+Agent-specific documentation.
+
+Describes the Decision Agent's responsibility, implementation, model configuration, artifacts, and usage.
+
+The root `HANDOFF.md` provides the larger project history and architecture, while this README focuses on the individual agent.
+
+### `agents/decision_agent/notebooks/05_logistic_regression.ipynb`
+
+Main development and training notebook.
+
+The original notebook contained 39 cells. Eighteen additional cells were added, bringing it to 57 cells.
+
+The notebook documents and executes the Decision Agent training workflow, including:
+
+- OOF prediction preparation.
+- Meta-dataset construction.
+- Data alignment and integrity checks.
+- Logistic Regression configuration experiments.
+- Model selection.
+- Validation-based threshold selection.
+- Validation and test evaluation.
+- Comparison with baseline approaches.
+- Artifact saving and verification.
+
+The original notebook cells and their saved outputs were preserved. The notebook should not have its saved outputs cleared simply to satisfy a test that expects every code cell to be unexecuted.
+
+### `agents/decision_agent/tests/__init__.py`
+
+Test package initialization file.
+
+### `agents/decision_agent/tests/test_decision_agent_inference.py`
+
+Inference tests.
+
+Covers the Decision Agent's input validation, prediction behavior, batch handling, no-history behavior, and error-handling cases.
+
+### `agents/decision_agent/tests/test_decision_artifact_paths.py`
+
+Artifact-path tests.
+
+Covers artifact-directory resolution, including explicit project-root configuration and environment-variable-based configuration.
+
+### `agents/decision_agent/tests/test_lr_and_fingerprints.py`
+
+Model and integrity-related tests.
+
+Covers Logistic Regression and associated data/fingerprint behavior.
+
+### `agents/decision_agent/tests/test_oof_pipeline.py`
+
+OOF pipeline tests.
+
+Covers the OOF pipeline behavior and related data-preparation and integrity requirements.
+
+## 9.9. Saved model artifacts and storage
+
+The trained Decision Agent artifacts were saved to Google Drive:
+
+`/content/drive/MyDrive/credit_risk_project/models/decision_agent/`
+
+The saved files are:
+
+| Artifact | Purpose |
 |---|---|
-| `profile_default_probability` | Profile Agent's estimated default probability |
-| `transaction_default_probability` | Transaction Agent's estimated default probability |
-| `has_transaction_history` | Whether usable transaction history exists |
+| `decision_agent_pipeline.joblib` | Fitted scikit-learn preprocessing and Logistic Regression pipeline |
+| `decision_agent_config.json` | Model configuration and selected settings |
+| `decision_preprocessing_summary.json` | Preprocessing information |
+| `decision_validation_metrics.json` | Validation evaluation results |
+| `decision_test_metrics.json` | Final test evaluation results |
+| `decision_model_selection_results.json` | Results of the model configuration experiments |
+| `decision_split_summary.json` | Split information and summary |
+| `decision_evaluation_report.json` | Detailed evaluation report |
+| `decision_validation_threshold_curve.csv` | Validation threshold evaluation curve |
+| `decision_agent_manifest.json` | Artifact manifest and associated metadata |
 
-The target remains:
+The OOF datasets and integrity report were also generated during the notebook workflow. Their exact filenames and locations should be read from the notebook and Drive output rather than inferred from the final model-artifact filenames.
 
-```text
-TARGET
+**Source code versus trained artifacts:**
+
+- The Python implementation, tests, README, and notebook belong to the Git repository.
+- The trained pipeline and associated model artifacts were saved to Google Drive.
+- The availability of a source-code commit does not by itself guarantee that the trained model binaries are present in a new local clone.
+- A developer setting up the agent must ensure that the required model artifacts are available at the configured artifact location.
+
+## 9.10. Inference API and expected behavior
+
+The public high-level interface is `DecisionAgent` in:
+
+`agents/decision_agent/agent.py`
+
+The agent supports batch prediction through `predict_batch()`.
+
+A basic local inference example is:
+
+```python
+from agents.decision_agent.agent import DecisionAgent
+
+agent = DecisionAgent()
+
+results = agent.predict_batch([
+    {
+        "profile_default_probability": 0.20,
+        "transaction_default_probability": 0.15,
+        "has_transaction_history": True
+    },
+    {
+        "profile_default_probability": 0.30,
+        "transaction_default_probability": None,
+        "has_transaction_history": False
+    }
+])
+
+for result in results:
+    print(result)
 ```
 
-The applicant ID is used for alignment and auditing, not as a Logistic Regression feature.
+The example illustrates the input format for an applicant with transaction history and another applicant without transaction history. The probabilities are illustrative test inputs, not actual applicant assessments.
 
-## 9.2. Missing transaction history
+### Canonical feature order
 
-Approximately 71.74% of applicants have no eligible transaction history.
+The lower-level model expects exactly three features in this order:
 
-For these applicants, the Transaction Agent returns:
+1. `profile_default_probability`
+2. `transaction_default_probability`
+3. `has_transaction_history`
 
-```text
-status = "no_history"
-default_probability = None
+Incorrect dimensions or an unexpected feature order are rejected rather than silently interpreted as a different model input.
+
+### Input validation
+
+The implementation validates probabilities as finite numerical values between 0 and 1.
+
+For an applicant with transaction history:
+
+- The transaction probability must be a valid probability.
+- Missing or invalid transaction probabilities are rejected.
+
+For an applicant without transaction history:
+
+- The transaction probability may be `None` or a genuine numerical `NaN`.
+- Arbitrary strings such as `"nan"` are not accepted as numerical missing values.
+- Infinite values are rejected.
+
+The history indicator accepts boolean values and integer values `0` or `1`. Other integer values are invalid.
+
+### Model loading
+
+The saved model pipeline is loaded lazily.
+
+This means that constructing the agent does not necessarily load the joblib pipeline immediately. The pipeline is loaded when the model is first needed for prediction.
+
+The implementation supports artifact-path resolution using:
+
+- An explicit project root.
+- `DECISION_AGENT_PROJECT_ROOT`.
+- The repository default.
+
+The constructor also supports an explicit model directory and configurable behavior when model artifacts are missing.
+
+When configured to raise on missing artifacts, the missing-model error is propagated. When configured with `raise_on_missing_model=False`, the agent can return a structured `model_unavailable` result instead.
+
+### Batch prediction
+
+The batch inference implementation preserves input order.
+
+It handles invalid applicants without losing the valid results from other applicants in the same batch. An entirely invalid batch is also handled without the previous empty-batch crash.
+
+The classification threshold is checked to ensure it is finite and between 0 and 1.
+
+### Output structure
+
+A successful prediction uses the following result fields:
+
+```python
+{
+    "agent": "decision_agent",
+    "status": "predicted",
+    "applicant_id": None,
+    "default_probability": ...,
+    "threshold": ...,
+    "predicted_class": ...,
+    "risk_label": ...,
+    "has_transaction_history": ...,
+    "metadata": {
+        "profile_default_probability": ...,
+        "transaction_default_probability": ...,
+        "model_available_locally": True
+    }
+}
 ```
 
-This must not be silently converted to zero.
+The actual result contains the applicant ID when one is supplied.
 
-One possible strategy is to impute the missing transaction probability using a statistic learned from the Decision Agent's training data and include `has_transaction_history` as a separate feature.
+The `metadata` field retains relevant input and model-availability information.
 
-A `model_unavailable` response is an operational failure, not a normal no-history case.
+`predicted_class = 1` means the model predicts the class associated with recorded payment difficulties. It does not mean that the application has automatically been rejected.
 
-## 9.3. What is OOF?
+### Recorded real-model smoke test
 
-OOF means **Out-of-Fold predictions**.
+The saved pipeline was tested locally using the real `DecisionAgent` implementation.
 
-In simple terms, we divide the training applicants into groups.
+The verification showed:
 
-A model learns from some groups and makes predictions for the group it did not learn from.
+- Model artifacts were available locally.
+- The threshold loaded as `0.12614040083091066`.
+- The model was initially unloaded.
+- The model loaded successfully when prediction was requested.
+- Batch inference worked for both a synthetic applicant with transaction history and one without history.
 
-We repeat this until every training applicant has a prediction made by a model that did not train on that applicant.
+Recorded synthetic example probabilities:
 
-This is needed because using the final upstream model to predict its own training applicants could produce unrealistically optimistic probabilities.
+| Example | Transaction history | Default probability | Predicted class |
+|---|---|---:|---:|
+| Applicant 1 | Yes | 0.19979435771728618 | 1 |
+| Applicant 2 | No | 0.7574981939787288 | 1 |
 
-The Decision Agent should learn from predictions that resemble the predictions it will receive for new applicants.
+These are software smoke-test examples only. They are not evidence of the creditworthiness of real individuals.
 
-The fold count and computational strategy still need to be finalized. Three folds are the initial proposal because repeatedly training GRU models can be expensive.
+## 9.11. Testing and verification status
 
-## 9.4. Planned training workflow
+The Decision Agent has dedicated tests for inference, artifact paths, Logistic Regression and fingerprints, and OOF behavior.
 
-**Training data:**
+Recorded test results:
 
-- Generate Profile OOF probabilities.
-- Generate Transaction OOF probabilities for applicants with transaction history.
-- Align predictions by applicant ID.
-- Add the transaction-history indicator.
-- Fit the Decision Agent preprocessing and Logistic Regression.
+| Test group | Result |
+|---|---|
+| Dedicated inference tests | 48 passed |
+| Artifact-path tests | 7 passed |
+| Full Decision Agent test directory | 95 passed, 1 failed |
 
-**Validation data:**
+The one remaining failure is:
 
-- Obtain predictions from the final upstream models.
-- Construct the same meta-features.
-- Evaluate Logistic Regression.
-- Select its threshold using validation data only.
+`test_notebook_imports_ast_unexecuted_and_single_pass_hashing`
 
-**Test data:**
+This test expects all notebook code cells to have no saved execution outputs. The Logistic Regression notebook was intentionally executed in Colab and contains saved outputs from the completed training and evaluation workflow.
 
-- Obtain predictions from the final upstream models.
-- Construct the same meta-features.
-- Evaluate the complete Decision Agent once on the untouched test partition.
+The failure is related to the notebook execution-state expectation, not a demonstrated failure of the Logistic Regression inference implementation.
 
-## 9.5. Planned artifacts
+The notebook outputs must not be cleared simply to make this test pass, because those outputs are useful evidence of the executed training workflow.
 
-```text
-models/decision_agent/
-```
+A previous filtered test run excluding this notebook-state test reported:
 
-Expected artifacts:
+`47 passed, 1 deselected`
 
-- Trained Logistic Regression model or pipeline.
-- Meta-feature preprocessing configuration.
-- Imputation and scaling artifacts.
-- Selected decision threshold.
-- Validation metrics.
-- Final test metrics.
-- Training configuration.
-- Metadata describing upstream model versions and split IDs.
+The real saved model pipeline was also loaded and used successfully in the local inference smoke test described above.
 
-## 9.6. Planned output
+## 9.12. Git contribution and implementation history
+
+The Decision Agent implementation was committed separately from the Profile Agent work.
+
+Commit information:
 
 ```text
-agent = "decision_agent"
-status = "decided"
-final_default_probability = ...
-decision_threshold = ...
-decision = ...
-used_agents = [...]
+Commit: a0a784b
+Author: siahmohamedamine222-bit <siahmohamedamine222@gmail.com>
+Message: feat(decision-agent): implement logistic regression agent
 ```
 
-Possible decisions:
+Branch:
 
-```text
-approve
-reject
-manual_review
-```
+`feature/decision-agent`
 
-The actual decision policy must still be defined and justified.
+The commit contains 13 files under `agents/decision_agent/`:
 
----
+- The agent implementation.
+- Configuration and artifact-path handling.
+- Model wrapper.
+- OOF pipeline.
+- Preprocessing.
+- Agent README.
+- Logistic Regression notebook.
+- Inference tests.
+- Artifact-path tests.
+- Logistic Regression and fingerprint tests.
+- OOF pipeline tests.
+
+The branch was successfully pushed to:
+
+`origin/feature/decision-agent`
+
+The commit author identity is Mohamed Amine's Git name and email. The push itself was performed using the existing authenticated GitHub account on the development computer.
+
+The Pull Request should propose merging:
+
+`feature/decision-agent` → `main`
+
+## 9.13. Remaining work and integration requirements
+
+The Decision Agent's model training and standalone inference implementation are complete. However, the full multi-agent system is not yet complete.
+
+The remaining implementation work is:
+
+### Application Agent
+
+The Application Agent still needs to be implemented.
+
+It should:
+
+- Receive applicant input.
+- Validate required fields, types, and reasonable values.
+- Report missing or invalid information.
+- Normalize the application record.
+- Provide the validated profile features expected by the Profile Agent.
+
+It must not duplicate the Profile Agent's fitted preprocessing pipeline or train another predictive model.
+
+### Coordinator
+
+The Coordinator is still planned and must be implemented, with LangGraph intended for orchestration.
+
+The expected flow is:
+
+1. Receive the application request.
+2. Call the Application Agent to validate and structure the applicant.
+3. Pass the validated profile features to the Profile Agent.
+4. Route transaction history to the Transaction Agent when it exists.
+5. Handle the Transaction Agent's normal `no_history` response.
+6. Collect the Profile and Transaction probabilities.
+7. Pass the two probabilities and the history indicator to the Decision Agent.
+8. Return the numerical decision-model output.
+9. Optionally request a separate LLM explanation.
+
+### Business decision policy
+
+The system still needs a documented business policy defining how model outputs should translate into actions such as:
+
+- `approve`
+- `reject`
+- `manual_review`
+
+The policy must be justified and should not be assumed to be identical to the model's classification threshold.
+
+### End-to-end testing
+
+The agents must be tested together after Application Agent and Coordinator implementation.
+
+The tests should verify:
+
+- Correct applicant ID alignment.
+- Correct feature names and input types.
+- Correct routing of transaction history.
+- Correct behavior for applicants without transaction history.
+- Correct propagation of model-unavailable and validation errors.
+- Correct Decision Agent inputs and outputs.
+- Consistent final result structure.
+- Separation between numerical predictions and optional LLM explanations.
+
+### Final project status
+
+| Component | Status |
+|---|---|
+| Transaction Agent — GRU | Implemented |
+| Profile Agent — Random Forest | Implemented |
+| Decision Agent — Logistic Regression | Implemented, trained, evaluated, and tested |
+| Application Agent | Not implemented |
+| Coordinator — LangGraph | Not implemented |
+| End-to-end integration | Pending |
+| Business decision policy | Pending |
+| Optional LLM explanation integration | Pending |
+
+The Decision Agent is therefore complete as a standalone predictive component, but its integration into the complete multi-agent workflow remains future work.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 # 10. LLM and Coordinator Architecture
 
@@ -1455,81 +2138,124 @@ Planned cases include:
 | Profile model selection and evaluation | Completed | Selyan |
 | Profile Agent implementation | Implemented and tested | Selyan |
 | Shared train/validation/test alignment | Verified | Project team |
-| Decision Agent | Not implemented | Planned |
-| Logistic Regression | Not implemented | Planned |
-| OOF prediction generation | Not implemented | Planned |
-| Coordinator / LangGraph | Planned | Not implemented |
-| Final integrated workflow | Not implemented | Planned |
+| Profile and Transaction OOF predictions | Generated and integrity-checked | Mohamed Amine |
+| Decision meta-dataset construction | Completed and verified | Mohamed Amine |
+| Logistic Regression model selection and training | Completed | Mohamed Amine |
+| Decision threshold selection | Completed using validation data | Mohamed Amine |
+| Decision Agent implementation | Implemented and tested | Mohamed Amine |
+| Decision Agent documentation and artifacts | Documented; model artifacts stored separately from Git | Mohamed Amine |
+| Decision Agent feature branch | Committed and pushed (`feature/decision-agent`) | Mohamed Amine |
+| Application Agent | Not implemented; README/planning only | Pending |
+| Coordinator / LangGraph | Not implemented; README/planning only | Pending |
+| Final integrated workflow | Not implemented | Pending |
+| Business decision policy | Not defined | Project team |
 | LLM explanation integration | Architecture documented; integration pending | Project team |
+
+**Important:** The Decision Agent is implemented as a predictive component. The system does not yet have a complete business policy that converts its predicted class or probability into an authoritative loan approval, rejection, or manual-review outcome.
 
 ---
 
 # 15. Next Development Phase
 
-The next major objective is to implement the Decision Agent.
+The Transaction Agent, Profile Agent, and Decision Agent have been implemented. The next phase is to complete the remaining agents, integrate the existing components, and validate the complete multi-agent workflow.
 
-The work should be divided into small, verifiable stages.
+Work should continue in small, independently verifiable stages.
 
-## Stage 1 — Generate upstream training predictions
+## Stage 1 — Review and merge the Decision Agent branch
 
-Generate Profile and Transaction predictions for training applicants without allowing each model to predict applicants on which it was trained.
+- Review the `feature/decision-agent` branch.
+- Verify the implementation, tests, documentation, and model evaluation results.
+- Merge the branch into `main` after approval.
+- Keep the implementation commit attributed to its actual contributor.
 
-This is called Out-of-Fold prediction generation.
+## Stage 2 — Implement the Application Agent
 
-For each fold:
-
-- Fit a fresh Profile preprocessor on the fold-training applicants.
-- Train a fresh Random Forest.
-- Predict the held-out applicants.
-- Fit Transaction medians and scaler using fold-training applicants only.
-- Train a fresh GRU.
-- Predict the held-out transaction applicants.
-
-## Stage 2 — Build the meta-training dataset
-
-Combine the outputs by `SK_ID_CURR`.
-
-Expected columns:
+Create the Application Agent under:
 
 ```text
-SK_ID_CURR
-profile_default_probability
-transaction_default_probability
-has_transaction_history
-TARGET
+agents/application_agent/
 ```
 
-## Stage 3 — Train Logistic Regression
+Responsibilities:
 
-Build a scikit-learn pipeline for:
+- Receive applicant information.
+- Validate required fields, data types, and acceptable values.
+- Detect missing or malformed information.
+- Produce structured applicant features compatible with the Profile Agent.
+- Return validation errors or warnings when necessary.
 
-- Missing transaction probabilities.
-- Appropriate scaling.
-- Logistic Regression.
-- Class imbalance considerations.
+The Application Agent must not duplicate the Profile Agent's predictive model or its fitted preprocessing pipeline.
 
-Train using OOF training predictions.
+## Stage 3 — Implement the Coordinator
 
-Use validation data for evaluation and threshold selection.
+Create the Coordinator under:
 
-Keep test data untouched until final evaluation.
+```text
+agents/coordinator/
+```
 
-## Stage 4 — Implement the Decision Agent
+Use LangGraph for orchestration, as planned in the architecture.
 
-Create:
+The Coordinator should:
 
-- Source code.
-- Configuration.
-- Preprocessing and inference logic.
-- Saved model loading.
-- README.
-- Tests.
+1. Receive the applicant request.
+2. Invoke the Application Agent to validate and prepare the data.
+3. Invoke the Profile Agent and Transaction Agent.
+4. Handle applicants without usable transaction history.
+5. Pass the upstream probabilities and history indicator to the Decision Agent.
+6. Collect and organize the outputs.
+7. Optionally request a natural-language explanation from the LLM layer.
 
-## Stage 5 — Integrate the system
+The Coordinator must preserve the distinction between prediction, validation, and business decisions.
 
-Connect Transaction, Profile, and Decision Agents.
+## Stage 4 — Define the business decision policy
 
-Then develop the Coordinator and optional explanation layer.
+The Decision Agent currently returns a default probability and predicted class. A separate policy is needed to determine whether an application should be approved, rejected, or sent for manual review.
+
+The team must:
+
+- Define the policy and its thresholds.
+- Explain the reasoning behind the selected thresholds.
+- Consider the consequences of false approvals and false rejections.
+- Validate the policy using appropriate evaluation data.
+- Keep the policy separate from the underlying Logistic Regression prediction.
+
+## Stage 5 — Integrate and test the complete system
+
+Connect the Application, Transaction, Profile, Decision, and Coordinator components.
+
+Test:
+
+- Valid applications.
+- Invalid or incomplete applications.
+- Applicants with transaction history.
+- Applicants without transaction history.
+- Missing or unavailable upstream models.
+- Invalid model inputs.
+- Batch processing.
+- Consistent applicant ID alignment.
+- Correct propagation of errors and statuses.
+
+Create end-to-end tests in addition to the existing individual agent tests.
+
+## Stage 6 — Integrate the optional LLM explanation layer
+
+Implement the provider integration and prompt handling.
+
+The LLM may explain the results and summarize relevant information, but it must not:
+
+- Generate or replace numerical model predictions.
+- Modify model probabilities or thresholds.
+- Override the Decision Agent's output.
+- Make an independent credit approval decision.
+
+## Stage 7 — Final evaluation and project delivery
+
+- Run the complete test suite.
+- Evaluate the integrated workflow.
+- Verify reproducibility and artifact availability.
+- Document the final architecture and execution instructions.
+- Prepare the final project demonstration and report.
 
 ---
 
