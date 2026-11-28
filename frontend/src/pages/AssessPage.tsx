@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowRight, Braces, Copy, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
   Bar,
@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import { api, assertNoTarget } from "../api";
+import { shouldApplyPreview } from "../previewState";
 import {
   EmptyState,
   Field,
@@ -36,7 +37,14 @@ import type {
   ScenarioSummary,
   WorkspaceKey,
 } from "../types";
-import { formatNumber, formatPercent, recommendationLabel, recommendationTone, toneClasses } from "../utils";
+import {
+  formatNumber,
+  formatPercent,
+  recommendationLabel,
+  recommendationTone,
+  resolveGenerationSeed,
+  toneClasses,
+} from "../utils";
 
 type AssessTab = "applicant" | "transactions" | "result";
 type InputMode = "studio" | "custom";
@@ -98,6 +106,7 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
   const [history, setHistory] = useState<JsonRecord[] | null>(null);
   const [scenarioId, setScenarioId] = useState("");
   const [seed, setSeed] = useState(42);
+  const [seedLocked, setSeedLocked] = useState(false);
   const [riskBias, setRiskBias] = useState(0);
   const [months, setMonths] = useState(12);
   const [advanced, setAdvanced] = useState(false);
@@ -112,6 +121,8 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
   );
   const [profilePreview, setProfilePreview] = useState<PreviewProfileResponse | null>(null);
   const [transactionPreview, setTransactionPreview] = useState<PreviewTransactionResponse | null>(null);
+  const profilePreviewGeneration = useRef(0);
+  const transactionPreviewGeneration = useRef(0);
   const [selectedMonth, setSelectedMonth] = useState(0);
   const [chartMetric, setChartMetric] = useState("AMT_BALANCE");
   const [result, setResult] = useState<EvaluationResult | null>(null);
@@ -137,6 +148,18 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
   useEffect(() => {
     if (!scenarioId && scenarios.length > 0) setScenarioId(scenarios[0].id);
   }, [scenarios, scenarioId]);
+
+  // A preview belongs to the exact inputs that produced it. Any edit clears it
+  // and invalidates an in-flight response so stale text cannot be shown.
+  useEffect(() => {
+    profilePreviewGeneration.current += 1;
+    setProfilePreview(null);
+  }, [application]);
+
+  useEffect(() => {
+    transactionPreviewGeneration.current += 1;
+    setTransactionPreview(null);
+  }, [history]);
 
   const groups = useMemo(() => {
     const names = catalog?.profile.features.map((feature) => feature.group) ?? [];
@@ -271,14 +294,16 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
   }
 
   async function generateProfile() {
+    const effectiveSeed = resolveGenerationSeed(seed, seedLocked);
     setBusy("profile");
     setError(null);
     try {
-      const response = await api.syntheticProfile({ seed, risk_bias: riskBias, applicant_id: null });
+      const response = await api.syntheticProfile({ seed: effectiveSeed, risk_bias: riskBias, applicant_id: null });
       setApplication(response.application);
       setSyntheticMetadata(response.metadata);
+      setSeed(effectiveSeed);
       setScenarioId("");
-      setNotice("Synthetic application generated from training-only metadata. No TARGET value was used.");
+      setNotice(`Synthetic application generated from training-only metadata with seed ${effectiveSeed}. No TARGET value was used.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Synthetic application failed.");
     } finally {
@@ -304,24 +329,37 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
   }
 
   async function previewProfile() {
+    const generation = profilePreviewGeneration.current;
+    const requested = application;
     setBusy("profile-preview");
     setError(null);
     try {
-      setProfilePreview(await api.previewProfile(application));
+      const response = await api.previewProfile(requested);
+      if (shouldApplyPreview(generation, profilePreviewGeneration.current)) setProfilePreview(response);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Profile preprocessing preview failed.");
+      if (shouldApplyPreview(generation, profilePreviewGeneration.current)) {
+        setError(err instanceof Error ? err.message : "Profile preprocessing preview failed.");
+      }
     } finally {
       setBusy(null);
     }
   }
 
   async function previewTransactions() {
+    const generation = transactionPreviewGeneration.current;
+    const requested = history;
     setBusy("transaction-preview");
     setError(null);
     try {
-      setTransactionPreview(history && history.length > 0 ? await api.previewTransaction(history) : { status: "no_history", metadata: { has_history: false } });
+      const response: PreviewTransactionResponse =
+        requested && requested.length > 0
+          ? await api.previewTransaction(requested)
+          : { status: "no_history", metadata: { has_history: false } };
+      if (shouldApplyPreview(generation, transactionPreviewGeneration.current)) setTransactionPreview(response);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Transaction preprocessing preview failed.");
+      if (shouldApplyPreview(generation, transactionPreviewGeneration.current)) {
+        setError(err instanceof Error ? err.message : "Transaction preprocessing preview failed.");
+      }
     } finally {
       setBusy(null);
     }
@@ -519,6 +557,14 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
                   <Field label="Risk bias">
                     <input className="input input-mono" type="number" step="0.1" min="-1" max="1" value={riskBias} onChange={(event) => setRiskBias(Number(event.target.value))} />
                   </Field>
+                </div>
+                <div className="mt-3">
+                  <Toggle
+                    checked={seedLocked}
+                    onChange={setSeedLocked}
+                    label="Lock seed for reproducibility"
+                    description="Reuse the exact displayed seed on every click. Turn off to advance automatically."
+                  />
                 </div>
                 <button type="button" className="btn mt-4 w-full" onClick={() => void generateProfile()} disabled={busy === "profile"}>
                   <RefreshCw className="size-3.5" /> Generate synthetic applicant

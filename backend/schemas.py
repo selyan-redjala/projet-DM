@@ -127,14 +127,69 @@ class PreviewTransactionRequest(BaseModel):
         return self
 
 
-class AssistantRequest(BaseModel):
-    """A frozen evaluation snapshot plus a grounded explanation question."""
+class ExplanationStage(BaseModel):
+    """Frozen output fields from one pipeline stage.
+
+    Applicant features, validation payloads and training labels are deliberately
+    not part of this model. ``extra=forbid`` makes an over-broad client payload
+    fail validation instead of silently leaking raw input into the service.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    snapshot: EvaluationResponse
+    status: Optional[str] = None
+    default_probability: Optional[float] = None
+    threshold: Optional[float] = None
+    risk_label: Optional[str] = None
+    predicted_class: Optional[int] = None
+    has_history: Optional[bool] = None
+
+
+class ExplanationPolicy(BaseModel):
+    """Frozen educational policy output exposed to the explanation layer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recommendation: str
+    reason: Optional[str] = None
+    educational_only: Optional[bool] = None
+
+
+class ExplanationSnapshot(BaseModel):
+    """Minimal, read-only context accepted by the explanation endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    applicant_id: Optional[int] = None
+    application_validation: ExplanationStage
+    profile_assessment: ExplanationStage
+    transaction_assessment: ExplanationStage
+    final_decision: ExplanationStage
+    business_recommendation: ExplanationPolicy
+
+
+class AssistantRequest(BaseModel):
+    """A restricted frozen-output snapshot plus a grounded explanation question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot: ExplanationSnapshot
     user_prompt: Optional[str] = Field(default=None, max_length=2000)
     explanation_enabled: bool = True
+
+
+class ExplanationResponse(BaseModel):
+    """Complete grounded explanation contract returned to the browser."""
+
+    status: str
+    source: str
+    summary: str
+    observations: List[str]
+    caveats: List[str]
+    recommendation: str
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    message: Optional[str] = None
 
 
 class ErrorResponse(BaseModel):

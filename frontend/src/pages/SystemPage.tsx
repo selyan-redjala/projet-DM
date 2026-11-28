@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, CircleCheck, CircleX, RefreshCw, Radar, Settings2 } from "lucide-react";
 import { api } from "../api";
 import { Field, KeyValue, PageIntro, Panel, StateNote, Toggle } from "../components/ui";
@@ -10,6 +10,9 @@ import type {
   HealthResponse,
   RuntimeConfig,
 } from "../types";
+
+type ProbeAction = "initial" | "refresh" | "llm";
+type ProbeResult = { label: string; at: string; status: string };
 
 interface SystemPageProps {
   health: HealthResponse | null;
@@ -47,26 +50,36 @@ export default function SystemPage({
   onPreferences,
 }: SystemPageProps) {
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [probing, setProbing] = useState(false);
+  const [busy, setBusy] = useState<ProbeAction | null>("initial");
+  const [lastAction, setLastAction] = useState<ProbeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
-  async function loadDiagnostics(refresh: boolean, probeLlm: boolean) {
-    if (refresh) setLoading(true);
-    if (probeLlm) setProbing(true);
+  async function loadDiagnostics(action: ProbeAction) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(action);
     setError(null);
     try {
-      setDiagnostics(await api.diagnostics(refresh, probeLlm));
+      const next = await api.diagnostics(action === "refresh", action === "llm");
+      setDiagnostics(next);
+      if (action !== "initial") {
+        setLastAction({
+          label: action === "refresh" ? "Probes refreshed" : "LLM provider probed",
+          at: new Date().toISOString(),
+          status: next.llm.reachability,
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Diagnostics could not be loaded.");
     } finally {
-      setLoading(false);
-      setProbing(false);
+      inFlight.current = false;
+      setBusy(null);
     }
   }
 
   useEffect(() => {
-    void loadDiagnostics(false, false);
+    void loadDiagnostics("initial");
   }, []);
 
   const agents = diagnostics?.agents;
@@ -80,17 +93,38 @@ export default function SystemPage({
         description="Presence is not readiness. This workspace separates files on disk from artifacts that actually loaded and completed inference, and it reports the explanation provider only after a live probe."
         aside={
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn" onClick={() => void loadDiagnostics(true, false)} disabled={loading}>
-              <RefreshCw className="size-3.5" /> Refresh probes
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void loadDiagnostics("refresh")}
+              disabled={busy !== null}
+              aria-busy={busy === "refresh"}
+            >
+              <RefreshCw className="size-3.5" /> {busy === "refresh" ? "Refreshing…" : "Refresh probes"}
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => void loadDiagnostics(false, true)} disabled={probing}>
-              <Radar className="size-3.5" /> Probe LLM provider
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void loadDiagnostics("llm")}
+              disabled={busy !== null}
+              aria-busy={busy === "llm"}
+            >
+              <Radar className="size-3.5" /> {busy === "llm" ? "Probing…" : "Probe LLM provider"}
             </button>
           </div>
         }
       />
 
-      {error && <div className="mb-6"><StateNote kind="error">{error}</StateNote></div>}
+      {(error || lastAction) && (
+        <div className="mb-6 space-y-3">
+          {error && <StateNote kind="error">{error}</StateNote>}
+          {lastAction && (
+            <StateNote kind="success" title={lastAction.label}>
+              Completed at {lastAction.at} · provider status: {lastAction.status}
+            </StateNote>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
         <div className="space-y-6">
@@ -116,7 +150,15 @@ export default function SystemPage({
           </Panel>
 
           <Panel eyebrow="Live readiness" title="Artifact presence versus inference readiness">
-            {!diagnostics && <StateNote kind="loading">Running live agent probes…</StateNote>}
+            {(!diagnostics || busy) && (
+              <StateNote kind="loading">
+                {busy === "refresh"
+                  ? "Re-running live agent probes…"
+                  : busy === "llm"
+                    ? "Probing the explanation provider…"
+                    : "Running live agent probes…"}
+              </StateNote>
+            )}
             {diagnostics && (
               <div className="grid gap-4 lg:grid-cols-3">
                 {([
@@ -151,7 +193,7 @@ export default function SystemPage({
               </div>
             )}
             {diagnostics && (
-              <p className="faint mt-4 text-[10px]">Last probe: {diagnostics.checked_at} · method: {diagnostics.method}</p>
+              <p className="muted mt-4 text-[11px]">Last probe: {diagnostics.checked_at} · method: {diagnostics.method}</p>
             )}
           </Panel>
 
@@ -169,7 +211,8 @@ export default function SystemPage({
                   <span className={`tag ${llm?.reachability === "reachable" ? "tag-positive" : llm?.reachability === "unreachable" ? "tag-negative" : "tag-warning"}`}>
                     {llm?.reachability ?? "not probed"}
                   </span>
-                  {llm?.checked_at && <span className="mono text-[10px] text-[var(--muted)]">{llm.checked_at}</span>}
+                  {llm?.checked_at && <span className="mono text-[10px] text-[var(--muted)]">checked {llm.checked_at}</span>}
+                  {lastAction && <span className="mono text-[10px] text-[var(--muted)]">requested {lastAction.at}</span>}
                 </div>
                 <p className="muted mt-4 text-xs leading-relaxed">
                   {llm?.message ?? "Run a provider probe to test the configured endpoint. Until then, availability is unknown."}

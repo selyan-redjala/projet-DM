@@ -56,3 +56,54 @@ def test_policy_does_not_modify_model_probability() -> None:
     result = policy.decide(_decision(0.11))
 
     assert result["model_probability_unchanged"] is True
+
+
+def test_degraded_upstream_stage_forces_manual_review_by_default() -> None:
+    policy = BusinessPolicy(BusinessPolicyConfig(approve_margin=0.02, reject_margin=0.05))
+
+    result = policy.decide(
+        _decision(0.10),
+        upstream_statuses={"transaction_agent": "agent_error"},
+    )
+
+    assert result["recommendation"] == "manual_review"
+    assert "transaction_agent status is 'agent_error'" in result["reason"]
+    assert result["manual_review_on_unavailable"] is True
+
+
+def test_opt_out_records_degraded_stage_but_keeps_frozen_probability_rule() -> None:
+    policy = BusinessPolicy(
+        BusinessPolicyConfig(
+            approve_margin=0.02,
+            reject_margin=0.05,
+            manual_review_on_unavailable=False,
+        )
+    )
+
+    result = policy.decide(
+        _decision(0.10),
+        upstream_statuses={"transaction_agent": "agent_error"},
+    )
+
+    assert result["recommendation"] == "approve"
+    assert "transaction_agent status is 'agent_error'" in result["reason"]
+    assert result["manual_review_on_unavailable"] is False
+
+
+def test_opt_out_cannot_override_a_missing_final_probability() -> None:
+    policy = BusinessPolicy(
+        BusinessPolicyConfig(manual_review_on_unavailable=False)
+    )
+
+    result = policy.decide(_decision(None))
+
+    assert result["recommendation"] == "manual_review"
+    assert "no usable probability" in result["reason"]
+
+
+def test_unavailable_override_is_parsed_from_environment(monkeypatch) -> None:
+    monkeypatch.setenv("POLICY_MANUAL_REVIEW_ON_UNAVAILABLE", "false")
+    assert BusinessPolicyConfig.from_env().manual_review_on_unavailable is False
+
+    monkeypatch.setenv("POLICY_MANUAL_REVIEW_ON_UNAVAILABLE", "true")
+    assert BusinessPolicyConfig.from_env().manual_review_on_unavailable is True

@@ -29,7 +29,7 @@ def _interpolate(record: Mapping[str, Any], q: float) -> Optional[float]:
     if any(v is None or not math.isfinite(float(v)) for v in values):
         return record.get("median") if record.get("median") is not None else None
     numbers = [float(v) for v in values]
-    q = min(_QUANTILES[0], max(_QUANTILES[-1], q))
+    q = max(_QUANTILES[0], min(_QUANTILES[-1], q))
     for i in range(len(_QUANTILES) - 1):
         if _QUANTILES[i] <= q <= _QUANTILES[i + 1]:
             fraction = (q - _QUANTILES[i]) / (_QUANTILES[i + 1] - _QUANTILES[i])

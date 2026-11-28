@@ -85,6 +85,29 @@ export interface ExplanationResult {
   [key: string]: unknown;
 }
 
+export interface ExplanationStage {
+  status?: string | null;
+  default_probability?: number | null;
+  threshold?: number | null;
+  risk_label?: string | null;
+  predicted_class?: number | null;
+  has_history?: boolean | null;
+}
+
+/** Exactly the frozen outputs sent to /api/assistant/explain. */
+export interface ExplanationSnapshot {
+  applicant_id: number | null;
+  application_validation: ExplanationStage;
+  profile_assessment: ExplanationStage;
+  transaction_assessment: ExplanationStage;
+  final_decision: ExplanationStage;
+  business_recommendation: {
+    recommendation: string;
+    reason?: string | null;
+    educational_only?: boolean | null;
+  };
+}
+
 export interface EvaluationResult {
   applicant_id: number | null;
   evaluation_status: string;

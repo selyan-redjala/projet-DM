@@ -52,6 +52,7 @@ class MetricsService:
         test = _first(report, "test", "test_metrics", default={}) or {}
         validation = _first(report, "validation", "val", default={}) or {}
         test_metrics = _first(test, "metrics", default={}) or {}
+        at_threshold = ((test.get("classification_report") or {}).get("Payment difficulties") or {})
         model_selection = _first(report, "model_selection", default={}) or {}
         return {
             "source": str(EVALUATION_REPORT_PATH) if report is not None else None,
@@ -69,10 +70,12 @@ class MetricsService:
             "test": {
                 "pr_auc": _first(test_metrics, "pr_auc", default=_first(test, "pr_auc")),
                 "roc_auc": _first(test_metrics, "roc_auc", default=_first(test, "roc_auc")),
-                "precision": _first(test_metrics, "precision", default=_first(test, "precision")),
-                "recall": _first(test_metrics, "recall", default=_first(test, "recall")),
+                "precision": _first(at_threshold, "precision"),
+                "recall": _first(at_threshold, "recall"),
                 "f1_score": _first(test, "f1_score", default=_first(test_metrics, "f1_score")),
                 "accuracy": _first(test, "accuracy", default=_first(test_metrics, "accuracy")),
+                "precision_at_default_05": _first(test_metrics, "precision"),
+                "recall_at_default_05": _first(test_metrics, "recall"),
             },
             "raw": report,
         }

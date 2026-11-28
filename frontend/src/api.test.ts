@@ -85,12 +85,35 @@ describe("api client", () => {
     }
   });
 
-  it("sends an explanation request against a frozen snapshot", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ status: "disabled" }));
+  it("sends only restricted frozen outputs in an explanation request", async () => {
+    const explanation = {
+      status: "disabled",
+      source: "deterministic_fallback",
+      summary: "Explanation was disabled by the request.",
+      observations: ["Profile Agent produced a probability."],
+      caveats: ["Educational use only."],
+      recommendation: "approve",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(explanation));
     vi.stubGlobal("fetch", fetchMock);
     const snapshot = {
+      applicant_id: 100021,
       evaluation_status: "completed",
-      final_decision: { default_probability: 0.05 },
+      application_validation: {
+        status: "valid",
+        validated_profile_features: { AMT_INCOME_TOTAL: 121500, CODE_GENDER: "M" },
+      },
+      profile_assessment: { status: "predicted", default_probability: 0.18, threshold: 0.12 },
+      transaction_assessment: { status: "no_history", has_history: false },
+      final_decision: { status: "predicted", default_probability: 0.05, threshold: 0.126 },
+      business_recommendation: {
+        recommendation: "approve",
+        reason: "educational rule",
+        educational_only: true,
+      },
+      explanation: { status: "not_configured" },
+      statuses: { profile_agent: "predicted" },
+      warnings: [],
     };
 
     const result = await api.explainSnapshot(snapshot as never, "Why?", false);
@@ -98,15 +121,34 @@ describe("api client", () => {
     expect(result.status).toBe("disabled");
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/assistant/explain",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          snapshot,
-          user_prompt: "Why?",
-          explanation_enabled: false,
-        }),
-      }),
+      expect.objectContaining({ method: "POST" }),
     );
+    const body = String(fetchMock.mock.calls[0][1]?.body);
+    const payload = JSON.parse(body);
+    expect(Object.keys(payload.snapshot).sort()).toEqual([
+      "applicant_id",
+      "application_validation",
+      "business_recommendation",
+      "final_decision",
+      "profile_assessment",
+      "transaction_assessment",
+    ]);
+    expect(body).not.toContain("AMT_INCOME_TOTAL");
+    expect(body).not.toContain("121500");
+    expect(body).not.toContain("CODE_GENDER");
+    expect(body).not.toContain("validated_profile_features");
+    expect(payload.snapshot.final_decision.default_probability).toBe(0.05);
+    expect(payload.user_prompt).toBe("Why?");
+    expect(payload.explanation_enabled).toBe(false);
+  });
+
+  it("rejects a malformed explanation response", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ status: "disabled" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      api.explainSnapshot({ evaluation_status: "completed" } as never, "Why?", true),
+    ).rejects.toThrow("missing a usable source");
   });
 });
 

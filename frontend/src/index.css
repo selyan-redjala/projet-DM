@@ -152,6 +152,38 @@ select:focus-visible,
   }
 }
 
+/* Compact density must override the base panel rule and its !important flag. */
+.compact-density .panel {
+  padding: 1rem !important;
+  border-radius: 14px;
+}
+
+.compact-density main {
+  padding-top: 1.25rem !important;
+  padding-bottom: 1.25rem !important;
+}
+
+.compact-density .grid {
+  gap: 1rem !important;
+}
+
+.compact-density .space-y-3 > :not([hidden]) ~ :not([hidden]),
+.compact-density .space-y-5 > :not([hidden]) ~ :not([hidden]),
+.compact-density .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.75rem !important;
+}
+
+@media (min-width: 640px) {
+  .compact-density .panel {
+    padding: 1.125rem !important;
+  }
+
+  .compact-density main {
+    padding-left: 1.5rem !important;
+    padding-right: 1.5rem !important;
+  }
+}
+
 .panel-quiet {
   border: 1px solid var(--line);
   border-radius: 14px;

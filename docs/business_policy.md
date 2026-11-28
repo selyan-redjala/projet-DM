@@ -29,14 +29,17 @@ Let `p` be the final Decision Agent probability and `t` its saved threshold
 | `p <= t - 0.02` | `approve` |
 | `p >= t + 0.05` | `reject` |
 | otherwise | `manual_review` |
-| any agent degraded, final probability unavailable | `manual_review` |
+| final probability unavailable | `manual_review` |
+| any agent degraded (default) | `manual_review` |
 
 The margins are deliberately asymmetric for demonstration: a wider band above
 the threshold shows how a review zone can be configured on either side. They
 live in `agents/coordinator/policy.py` and are exposed by `GET /api/config`.
 `POLICY_APPROVE_MARGIN`, `POLICY_REJECT_MARGIN` and
-`POLICY_MANUAL_REVIEW_ON_UNAVAILABLE` are reserved environment overrides in
-`.env.example`.
+`POLICY_MANUAL_REVIEW_ON_UNAVAILABLE` are active environment overrides in
+`.env.example`. Setting the last one to `false` keeps the degraded stage in the
+reason text but applies the frozen probability rule anyway; it **cannot**
+override a missing final probability.
 
 ## 3. Why manual review exists
 
@@ -58,7 +61,8 @@ branch is handled honestly:
 - approval only at or below `t - approve_margin`;
 - rejection only at or above `t + reject_margin`;
 - the intervening band produces `manual_review`;
-- degraded states produce `manual_review` and never a fabricated probability;
+- degraded states produce `manual_review` by default and never a fabricated probability;
+- opting out of automatic review still records the degraded stage, but never overrides a missing probability;
 - the recommendation in the explanation always equals the policy output.
 
 ## 5. Change control

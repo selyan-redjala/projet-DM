@@ -86,8 +86,8 @@ export default function MetricsPanel({ metrics }: MetricsPanelProps) {
                 <th className="px-6 py-4">Threshold</th>
                 <th className="px-6 py-4">PR-AUC</th>
                 <th className="px-6 py-4">ROC-AUC</th>
-                <th className="px-6 py-4">Precision</th>
-                <th className="px-6 py-4">Recall</th>
+                <th className="px-6 py-4">Precision @ τ</th>
+                <th className="px-6 py-4">Recall @ τ</th>
                 <th className="px-6 py-4">F1</th>
               </tr>
             </thead>
@@ -109,6 +109,7 @@ export default function MetricsPanel({ metrics }: MetricsPanelProps) {
       </div>
       <p className="text-xs text-slate-600">
         Values are read directly from the saved JSON evaluation files. No metric is recomputed or invented in the interface.
+        Transaction precision and recall are the saved values at the frozen threshold; AUC values are threshold-independent.
       </p>
     </div>
   );

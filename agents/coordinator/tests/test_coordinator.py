@@ -78,6 +78,13 @@ class StubTransactionAgent:
         }
 
 
+class RaisingTransactionAgent:
+    """Simulate a stage failure that still lets the Decision Agent run."""
+
+    def predict(self, records: Any, applicant_id: Optional[int] = None, raise_on_missing_model: bool = True) -> dict:
+        raise RuntimeError("GRU unavailable")
+
+
 class StubDecisionAgent:
     def __init__(self) -> None:
         self.threshold = 0.2
@@ -183,8 +190,25 @@ def test_no_history_passes_none_to_decision_agent() -> None:
     )
 
     assert result["transaction_assessment"]["status"] == "no_history"
+    assert result["evaluation_status"] == "completed"
     assert decision.calls[0]["transaction_default_probability"] is None
     assert decision.calls[0]["has_transaction_history"] is False
+
+
+def test_degraded_transaction_agent_is_not_reported_as_completed() -> None:
+    coordinator, _, _, decision = _coordinator()
+    coordinator.transaction_agent = RaisingTransactionAgent()  # type: ignore[assignment]
+
+    result = coordinator.evaluate(
+        {"applicant_id": 1, "applicant_data": {"AMT_CREDIT": 1000}}
+    )
+
+    assert result["statuses"]["transaction_agent"] == "agent_error"
+    assert result["final_decision"]["status"] == "predicted"
+    assert decision.calls
+    assert result["evaluation_status"] == "degraded"
+    assert any("transaction_agent returned status 'agent_error'" in warning for warning in result["warnings"])
+    assert result["business_recommendation"]["recommendation"] == "manual_review"
 
 
 def test_invalid_application_short_circuits_prediction() -> None:

@@ -5,7 +5,6 @@ import type {
   DocumentSummary,
   EvaluationPayload,
   EvaluationResult,
-  ExplanationResult,
   HealthResponse,
   MetricsResponse,
   PreviewProfileResponse,
@@ -16,6 +15,7 @@ import type {
   SyntheticHistoryResponse,
   SyntheticProfileResponse,
 } from "./types";
+import { assertExplanationResult, buildExplanationSnapshot } from "./explanationContract";
 
 const RAW_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 const API_BASE = RAW_BASE.replace(/\/$/, "");
@@ -115,19 +115,23 @@ export const api = {
       body: JSON.stringify(payload),
     });
   },
-  explainSnapshot: (
+  explainSnapshot: async (
     snapshot: EvaluationResult,
     userPrompt: string | null,
     enabled: boolean,
   ) => {
     assertNoTarget(snapshot);
-    return request<ExplanationResult>("/assistant/explain", {
+    // Only frozen stage outputs cross the network. Applicant feature values,
+    // validation payloads, training labels and raw artifacts stay in the browser.
+    const context = buildExplanationSnapshot(snapshot);
+    const payload = await request<unknown>("/assistant/explain", {
       method: "POST",
       body: JSON.stringify({
-        snapshot,
+        snapshot: context,
         user_prompt: userPrompt,
         explanation_enabled: enabled,
       }),
     });
+    return assertExplanationResult(payload);
   },
 };

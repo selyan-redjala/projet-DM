@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -22,6 +23,12 @@ def test_catalog_reads_saved_evidence_without_inventing_curves() -> None:
     assert len(catalog["transaction"]["features"]) == 26
     assert "roc_curve" not in catalog and "pr_curve" not in catalog
     assert "not reconstructed" in catalog["metrics"]["notes"]["curves"]
+    balance_note = catalog["metrics"]["notes"]["class_imbalance"]
+    assert "8.07%" in balance_note
+    assert "8.67%" in balance_note
+    transaction_test = catalog["metrics"]["transaction"]["test"]
+    assert transaction_test["positive_count"] == 1130
+    assert abs(transaction_test["positive_rate"] - 1130 / 13036) < 1e-9
     assert catalog["feature_importance"]
     assert catalog["threshold_curve"]
 
@@ -33,6 +40,25 @@ def test_catalog_reads_saved_evidence_without_inventing_curves() -> None:
     for source in catalog["sources"].values():
         assert not source.startswith("/")
         assert ":\\" not in source
+
+
+def test_api_reference_covers_every_registered_route() -> None:
+    reference = (Path(__file__).resolve().parents[1] / "docs" / "api.md").read_text(
+        encoding="utf-8"
+    )
+    routes = {
+        route.path
+        for route in app.routes
+        if getattr(route, "path", "").startswith("/api/")
+    }
+
+    assert len(routes) == 16
+    for path in routes:
+        assert f"`{path}`" in reference, f"API reference is missing {path}"
+    assert '"error"' in reference and '"message"' in reference
+    assert '"detail"' in reference
+    assert "evaluation_status" in reference
+    assert "degraded" in reference
 
 
 def test_documentation_is_allowlisted() -> None:
@@ -150,6 +176,7 @@ def test_diagnostics_separate_artifacts_from_live_inference(monkeypatch) -> None
     assert profile["inference_ready"] is False
     assert data["agents"]["decision_agent"]["inference_ready"] is True
     assert data["llm"]["reachability"] == "not_configured"
+    assert data["llm"]["checked_at"]
 
 
 def test_assistant_preserves_frozen_policy_recommendation(monkeypatch) -> None:
@@ -161,7 +188,6 @@ def test_assistant_preserves_frozen_policy_recommendation(monkeypatch) -> None:
     )
     snapshot = {
         "applicant_id": 100021,
-        "evaluation_status": "completed",
         "application_validation": {"status": "valid"},
         "transaction_assessment": {"status": "no_history"},
         "profile_assessment": {"status": "predicted", "default_probability": 0.05},
@@ -177,9 +203,6 @@ def test_assistant_preserves_frozen_policy_recommendation(monkeypatch) -> None:
             "reason": "test policy",
             "educational_only": True,
         },
-        "explanation": {"status": "not_configured"},
-        "statuses": {"final_decision": "predicted"},
-        "warnings": [],
     }
 
     response = client.post("/api/assistant/explain", json={"snapshot": snapshot})
@@ -188,3 +211,53 @@ def test_assistant_preserves_frozen_policy_recommendation(monkeypatch) -> None:
     assert result["status"] == "not_configured"
     assert result["source"] == "deterministic_fallback"
     assert result["recommendation"] == "approve"
+    assert result["summary"]
+    assert result["observations"]
+    assert result["caveats"]
+    assert set(["status", "source", "summary", "observations", "caveats", "recommendation"]).issubset(result)
+
+
+def test_assistant_rejects_raw_applicant_features_and_training_labels(monkeypatch) -> None:
+    monkeypatch.setattr(
+        app.state,
+        "llm_service",
+        SimpleNamespace(is_configured=False, model=None, base_url=None),
+        raising=False,
+    )
+    restricted_snapshot = {
+        "applicant_id": 100021,
+        "application_validation": {"status": "valid"},
+        "transaction_assessment": {"status": "no_history"},
+        "profile_assessment": {"status": "predicted", "default_probability": 0.05},
+        "final_decision": {"status": "predicted", "default_probability": 0.05},
+        "business_recommendation": {"recommendation": "approve"},
+    }
+
+    raw_feature = client.post(
+        "/api/assistant/explain",
+        json={
+            "snapshot": {
+                **restricted_snapshot,
+                "application_validation": {
+                    "status": "valid",
+                    "validated_profile_features": {"AMT_INCOME_TOTAL": 121500},
+                },
+            }
+        },
+    )
+    assert raw_feature.status_code == 422
+    assert raw_feature.json()["error"] == "validation_error"
+
+    target = client.post(
+        "/api/assistant/explain",
+        json={
+            "snapshot": {
+                **restricted_snapshot,
+                "business_recommendation": {"recommendation": "approve", "TARGET": 1},
+            }
+        },
+    )
+    assert target.status_code == 422
+
+    allowed = client.post("/api/assistant/explain", json={"snapshot": restricted_snapshot})
+    assert allowed.status_code == 200

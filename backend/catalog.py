@@ -456,6 +456,7 @@ class CatalogService:
         tx_report = _load_json(TRANSACTION_EVAL_PATH) or {}
         tx_test = tx_report.get("test") or {}
         tx_validation = tx_report.get("validation") or {}
+        tx_at_threshold = (tx_test.get("classification_report") or {}).get("Payment difficulties") or {}
         decision_test = _load_json(DECISION_TEST_PATH) or {}
         decision_val = _load_json(DECISION_VALIDATION_PATH) or {}
 
@@ -492,6 +493,27 @@ class CatalogService:
 
         decision_test_metrics = decision_test.get("metrics_at_frozen_threshold") or {}
         decision_validation_metrics = decision_val.get("metrics_at_selected_threshold") or {}
+        tx_test_metrics = {
+            "n_samples": tx_test.get("number_of_applicants"),
+            "positive_count": int(tx_at_threshold.get("support", 0) or 0),
+            "positive_rate": (
+                float(tx_at_threshold["support"]) / float(tx_test["number_of_applicants"])
+                if tx_at_threshold.get("support") is not None
+                and tx_test.get("number_of_applicants")
+                else None
+            ),
+            "threshold": tx_test.get("threshold"),
+            "pr_auc": (tx_test.get("metrics") or {}).get("pr_auc"),
+            "roc_auc": (tx_test.get("metrics") or {}).get("roc_auc"),
+            "precision": tx_at_threshold.get("precision"),
+            "recall": tx_at_threshold.get("recall"),
+            "accuracy": tx_test.get("accuracy"),
+            "f1_score": tx_test.get("f1_score"),
+            "confusion_matrix": tx_test.get("confusion_matrix"),
+            "confusion_matrix_labels": ["non_default_0", "default_1"],
+            "precision_at_default_05": (tx_test.get("metrics") or {}).get("precision"),
+            "recall_at_default_05": (tx_test.get("metrics") or {}).get("recall"),
+        }
         return {
             "profile": self._metric_block(
                 "Profile Random Forest",
@@ -501,18 +523,7 @@ class CatalogService:
             ),
             "transaction": self._metric_block(
                 "Transaction GRU",
-                {
-                    "n_samples": tx_test.get("number_of_applicants"),
-                    "threshold": tx_test.get("threshold"),
-                    "pr_auc": (tx_test.get("metrics") or {}).get("pr_auc"),
-                    "roc_auc": (tx_test.get("metrics") or {}).get("roc_auc"),
-                    "precision": (tx_test.get("metrics") or {}).get("precision"),
-                    "recall": (tx_test.get("metrics") or {}).get("recall"),
-                    "accuracy": tx_test.get("accuracy"),
-                    "f1_score": tx_test.get("f1_score"),
-                    "confusion_matrix": tx_test.get("confusion_matrix"),
-                    "confusion_matrix_labels": ["non_default_0", "default_1"],
-                },
+                tx_test_metrics,
                 {
                     "n_samples": tx_validation.get("n_samples"),
                     "threshold": tx_validation.get("optimal_threshold"),
@@ -535,8 +546,17 @@ class CatalogService:
             "baselines": _json_safe(decision_test.get("baselines", {})),
             "notes": {
                 "different_populations": "Transaction test uses 13,036 applicants with card history; Profile and Decision use 46,127 applicants. Results are not directly comparable.",
-                "class_imbalance": "Positive class is about 8.07% of the test population; accuracy alone is misleading.",
+                "class_imbalance": (
+                    "Positive class rates differ by test population: Profile and Decision are "
+                    f"about {(profile_test_metrics['positive_rate'] or 0) * 100:.2f}%, while "
+                    f"Transaction is about {(tx_test_metrics['positive_rate'] or 0) * 100:.2f}%. "
+                    "Accuracy alone is misleading."
+                    if profile_test_metrics["positive_rate"] is not None
+                    and tx_test_metrics["positive_rate"] is not None
+                    else "Positive class rates are population-specific; accuracy alone is misleading."
+                ),
                 "threshold": "Thresholds were selected on validation data only and frozen before test evaluation.",
+                "transaction_metric_operating_points": "Transaction precision, recall, F1, accuracy and confusion matrix are the saved values at the frozen threshold. Keras default-threshold precision and recall are reported separately as precision_at_default_05 and recall_at_default_05; AUC metrics are threshold-independent.",
                 "curves": "ROC and precision-recall curve points were not saved as artifacts. They are not reconstructed from scalar metrics.",
                 "improvement": "Decision Logistic Regression improves modestly over the Profile Random Forest on the same test population; it is not a large gain.",
             },

@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { ArrowRight, Send, ShieldCheck } from "lucide-react";
 import { api } from "../api";
 import { EmptyState, Field, KeyValue, PageIntro, Panel, StateNote, Toggle } from "../components/ui";
-import type { AssessmentRecord, ExplanationResult, RuntimeConfig, WorkspaceKey } from "../types";
+import { explanationReducer, initialExplanationState } from "../explanationState";
+import { compactAssessmentLabel } from "../labels";
+import type { AssessmentRecord, RuntimeConfig, WorkspaceKey } from "../types";
 import { formatNumber, formatPercent, recommendationLabel } from "../utils";
 
 interface AssistantPageProps {
@@ -22,32 +24,49 @@ export default function AssistantPage({ assessments, config, onNavigate }: Assis
   const [selectedId, setSelectedId] = useState("");
   const [question, setQuestion] = useState(QUESTIONS[0]);
   const [enabled, setEnabled] = useState(true);
-  const [explanation, setExplanation] = useState<ExplanationResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [requestState, dispatch] = useReducer(explanationReducer, initialExplanationState());
+  const generationRef = useRef(0);
+  const { explanation, running, error } = requestState;
 
   useEffect(() => {
     if (!selectedId && assessments.length > 0) setSelectedId(assessments[0].id);
   }, [assessments, selectedId]);
 
   useEffect(() => {
-    setExplanation(null);
-  }, [selectedId]);
+    if (requestState.selectedId === selectedId) return;
+    generationRef.current += 1;
+    dispatch({ type: "select", id: selectedId });
+  }, [selectedId, requestState.selectedId]);
 
   const selected = assessments.find((item) => item.id === selectedId) ?? null;
   const snapshot = selected?.result ?? null;
   const sourceIsModel = explanation?.source === "language_model";
+  const frozenRecommendation = snapshot?.business_recommendation.recommendation;
+  const recommendationMatches = Boolean(
+    explanation?.recommendation && frozenRecommendation && explanation.recommendation === frozenRecommendation,
+  );
 
   async function ask() {
     if (!snapshot) return;
-    setRunning(true);
-    setError(null);
+    const requestedSnapshot = snapshot;
+    const requestedQuestion = question;
+    const requestedEnabled = enabled;
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
+    dispatch({ type: "start", generation });
     try {
-      setExplanation(await api.explainSnapshot(snapshot, question || null, enabled));
+      const next = await api.explainSnapshot(
+        requestedSnapshot,
+        requestedQuestion || null,
+        requestedEnabled,
+      );
+      dispatch({ type: "result", generation, result: next });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Explanation request failed.");
-    } finally {
-      setRunning(false);
+      dispatch({
+        type: "failure",
+        generation,
+        error: err instanceof Error ? err.message : "Explanation request failed.",
+      });
     }
   }
 
@@ -76,7 +95,7 @@ export default function AssistantPage({ assessments, config, onNavigate }: Assis
               <Field label="Snapshot">
                 <select className="input" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
                   {assessments.map((item) => (
-                    <option key={item.id} value={item.id}>{item.label} · {new Date(item.createdAt).toLocaleTimeString()}</option>
+                    <option key={item.id} value={item.id} title={item.label}>{compactAssessmentLabel(item.label)} · {new Date(item.createdAt).toLocaleTimeString()}</option>
                   ))}
                 </select>
               </Field>
@@ -127,6 +146,10 @@ export default function AssistantPage({ assessments, config, onNavigate }: Assis
                 <Field label="Your question">
                   <textarea className="input h-28 resize-y" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={2000} />
                 </Field>
+                <p className="muted mt-2 text-[11px] leading-relaxed">
+                  Questions are answered only from the frozen snapshot fields listed here. The training label,
+                  raw datasets, feature values and independent lending judgments are outside that context.
+                </p>
               </div>
               <div className="mt-4">
                 <Toggle
@@ -200,9 +223,13 @@ export default function AssistantPage({ assessments, config, onNavigate }: Assis
                     <span className="text-xs">
                       Returned recommendation: <strong>{recommendationLabel(explanation.recommendation)}</strong>
                     </span>
-                    <span className={`tag ${explanation.recommendation === snapshot.business_recommendation.recommendation ? "tag-positive" : "tag-negative"}`}>
-                      {explanation.recommendation === snapshot.business_recommendation.recommendation ? "matches frozen policy" : "mismatch"}
-                    </span>
+                    {explanation.recommendation && frozenRecommendation ? (
+                      <span className={`tag ${recommendationMatches ? "tag-positive" : "tag-negative"}`}>
+                        {recommendationMatches ? "matches frozen policy" : "mismatch"}
+                      </span>
+                    ) : (
+                      <span className="tag">recommendation unavailable</span>
+                    )}
                   </div>
                   {sourceIsModel && (
                     <p className="faint mt-4 text-[11px]">
@@ -211,7 +238,11 @@ export default function AssistantPage({ assessments, config, onNavigate }: Assis
                   )}
                 </Panel>
 
-                <Panel eyebrow="Frozen snapshot" title="The exact outputs used as context">
+                <Panel eyebrow="Frozen snapshot" title="Stored evaluation result (local only)">
+                  <p className="muted mb-4 text-[11px] leading-relaxed">
+                    Only the permitted stage outputs are sent for explanation. Applicant feature values and
+                    validation payloads remain in this browser and are shown here for audit only.
+                  </p>
                   <pre className="mono scroll-region max-h-[420px] overflow-auto bg-[var(--surface-2)] p-4 text-[10px] leading-relaxed text-[var(--muted)]">
                     {JSON.stringify(snapshot, null, 2)}
                   </pre>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   Compass,
   FlaskConical,
@@ -8,6 +8,8 @@ import {
   SlidersHorizontal,
   Scan,
 } from "lucide-react";
+import { activateSkipLink } from "../a11y";
+import { densityClass } from "../preferences";
 import type { AppPreferences, HealthResponse, RuntimeConfig, WorkspaceKey } from "../types";
 
 interface NavItem {
@@ -56,6 +58,7 @@ export default function Layout({
   const current = [...WORKSPACES, SYSTEM_ITEM].find((item) => item.key === workspace) ?? WORKSPACES[0];
   const modelsReady = health ? Object.values(health.models).filter(Boolean).length : 0;
   const apiConnected = health?.status === "ok";
+  const mainRef = useRef<HTMLElement | null>(null);
 
   function renderNavItem(item: NavItem) {
     const Icon = item.icon;
@@ -86,10 +89,15 @@ export default function Layout({
     );
   }
 
+  const rootClass = ["min-h-screen", densityClass(preferences.compact), preferences.compact ? "text-sm" : ""]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className={preferences.compact ? "min-h-screen text-sm" : "min-h-screen"}>
+    <div className={rootClass}>
       <a
         href="#main-content"
+        onClick={(event) => activateSkipLink(event, mainRef.current)}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-[var(--surface)] focus:px-4 focus:py-2 focus:text-[var(--ink)]"
       >
         Skip to content
@@ -168,7 +176,12 @@ export default function Layout({
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto max-w-[1320px] px-5 py-9 sm:px-8 lg:px-10 lg:py-12">
+        <main
+          id="main-content"
+          ref={mainRef}
+          tabIndex={-1}
+          className="mx-auto max-w-[1320px] px-5 py-9 sm:px-8 lg:px-10 lg:py-12"
+        >
           {children}
         </main>
 

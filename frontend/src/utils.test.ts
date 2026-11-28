@@ -4,6 +4,7 @@ import {
   formatPercent,
   recommendationLabel,
   recommendationTone,
+  resolveGenerationSeed,
 } from "./utils";
 
 describe("formatting helpers", () => {
@@ -18,5 +19,21 @@ describe("formatting helpers", () => {
     expect(recommendationTone("approve")).toBe("positive");
     expect(recommendationTone("reject")).toBe("negative");
     expect(recommendationTone(undefined)).toBe("warning");
+  });
+});
+
+describe("generation seed resolution", () => {
+  it("advances the seed on each ordinary generation", () => {
+    const first = resolveGenerationSeed(42, false);
+    const second = resolveGenerationSeed(first, false);
+
+    expect([first, second]).toEqual([43, 44]);
+    expect(resolveGenerationSeed(2_147_483_647, false)).toBe(0);
+  });
+
+  it("reuses a locked seed for reproducibility", () => {
+    const seeds = [42, 42, 42].map((seed) => resolveGenerationSeed(seed, true));
+
+    expect(seeds).toEqual([42, 42, 42]);
   });
 });

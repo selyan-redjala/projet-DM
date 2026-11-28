@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   FlaskConical,
@@ -14,15 +14,28 @@ import type {
   CatalogResponse,
   EvaluationPayload,
   EvaluationResult,
-  JsonRecord,
   RuntimeConfig,
   ScenarioSummary,
   WorkspaceKey,
 } from "../types";
 import { formatNumber, formatPercent, recommendationLabel } from "../utils";
+import {
+  applyHistoryOperation,
+  ChartScale,
+  clamp01,
+  formatProbabilityPointDelta,
+  hasUsableHistory,
+  HistoryOperation,
+  hypotheticalPolicy,
+  normalizeHistory,
+  probabilityClass,
+  savedThreshold,
+  sensitivityData as buildSensitivityData,
+  thresholdChartDomain,
+} from "../experimentHelpers";
+import { deriveAssessmentLabel, compactAssessmentLabel } from "../labels";
 
 type ExperimentTab = "compare" | "modify" | "threshold" | "history";
-type HistoryOperation = "none" | "drop_last" | "append_copy" | "set_dpd" | "remove_all";
 
 interface ExperimentPageProps {
   catalog: CatalogResponse | null;
@@ -31,6 +44,8 @@ interface ExperimentPageProps {
   config: RuntimeConfig | null;
   onAssessment: (record: AssessmentRecord) => void;
   onNavigate: (workspace: WorkspaceKey) => void;
+  onRemoveAssessment: (id: string) => void;
+  onClearAssessments: () => void;
 }
 
 function asNumber(value: unknown): number | null {
@@ -53,11 +68,6 @@ function probability(result: EvaluationResult | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function signed(value: number | null, digits = 4): string {
-  if (value === null) return "—";
-  return `${value >= 0 ? "+" : ""}${formatNumber(value, digits)}`;
-}
-
 export default function ExperimentPage({
   catalog,
   assessments,
@@ -65,6 +75,8 @@ export default function ExperimentPage({
   config,
   onAssessment,
   onNavigate,
+  onRemoveAssessment,
+  onClearAssessments,
 }: ExperimentPageProps) {
   const [tab, setTab] = useState<ExperimentTab>("compare");
   const [leftId, setLeftId] = useState("");
@@ -75,6 +87,10 @@ export default function ExperimentPage({
   const [historyOperation, setHistoryOperation] = useState<HistoryOperation>("none");
   const [dpdValue, setDpdValue] = useState(0);
   const [threshold, setThreshold] = useState(0.5);
+  const [chartScale, setChartScale] = useState<ChartScale>("full");
+  const [detailId, setDetailId] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const thresholdSyncedId = useRef("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,18 +123,39 @@ export default function ExperimentPage({
     }
   }, [catalog, modFeature]);
 
+  // Load the selected assessment's frozen operating point without overwriting
+  // slider edits caused by unrelated re-renders.
+  useEffect(() => {
+    if (!selectedId || thresholdSyncedId.current === selectedId) return;
+    const record = assessments.find((item) => item.id === selectedId);
+    if (!record) return;
+    thresholdSyncedId.current = selectedId;
+    setThreshold(savedThreshold(record.result.final_decision.threshold));
+  }, [assessments, selectedId]);
+
   const left = assessments.find((item) => item.id === leftId) ?? null;
   const right = assessments.find((item) => item.id === rightId) ?? null;
   const selected = assessments.find((item) => item.id === selectedId) ?? null;
   const activeFeature = catalog?.profile.features.find((feature) => feature.name === modFeature) ?? null;
   const selectedProbability = probability(selected?.result);
+  const hypotheticalRecommendation = hypotheticalPolicy(
+    selectedProbability,
+    threshold,
+    config?.policy.approve_margin ?? 0.02,
+    config?.policy.reject_margin ?? 0.05,
+  );
+  const chartDomain = useMemo(
+    () => thresholdChartDomain(chartScale, selectedProbability),
+    [chartScale, selectedProbability],
+  );
+  const detail = assessments.find((item) => item.id === detailId) ?? null;
 
   const comparisonRows = useMemo(() => {
     if (!left || !right) return [];
     const lp = probability(left.result);
     const rp = probability(right.result);
     return [
-      ["Default probability", formatPercent(lp, 4), formatPercent(rp, 4), signed(rp !== null && lp !== null ? rp - lp : null, 4)],
+      ["Default probability", formatPercent(lp, 4), formatPercent(rp, 4), formatProbabilityPointDelta(rp, lp)],
       ["Final threshold", formatNumber(left.result.final_decision.threshold, 6), formatNumber(right.result.final_decision.threshold, 6), "—"],
       ["Threshold class", String(left.result.final_decision.risk_label ?? "—"), String(right.result.final_decision.risk_label ?? "—"), "—"],
       ["Policy recommendation", recommendationLabel(left.result.business_recommendation.recommendation), recommendationLabel(right.result.business_recommendation.recommendation), "—"],
@@ -129,13 +166,13 @@ export default function ExperimentPage({
 
   async function resolvePayload(record: AssessmentRecord): Promise<EvaluationPayload> {
     let application = record.request.applicant_data;
-    let history = record.request.transaction_history ?? null;
+    let history = normalizeHistory(record.request.transaction_history);
     if (!application || Object.keys(application).length === 0) {
       const scenarioId = record.request.source_label;
       if (!scenarioId) throw new Error("This assessment did not retain an editable input payload.");
       const detail = await api.scenario(scenarioId);
       application = detail.application;
-      history = detail.transaction_history ?? null;
+      history = normalizeHistory(detail.transaction_history);
     }
     assertNoTarget(application);
     if (history) assertNoTarget(history);
@@ -145,22 +182,6 @@ export default function ExperimentPage({
       transaction_history: history,
       explanation_enabled: true,
     };
-  }
-
-  function applyHistoryOperation(history: JsonRecord[] | null | undefined): JsonRecord[] | null {
-    const rows = history ? history.map((row) => ({ ...row })) : [];
-    if (historyOperation === "remove_all") return null;
-    if (historyOperation === "drop_last") return rows.length > 0 ? rows.slice(0, -1) : rows;
-    if (historyOperation === "append_copy") {
-      if (rows.length === 0) return rows;
-      const oldest = rows[0];
-      const month = asNumber(oldest.MONTHS_BALANCE);
-      return [{ ...oldest, MONTHS_BALANCE: month === null ? -rows.length - 1 : month - 1 }, ...rows];
-    }
-    if (historyOperation === "set_dpd") {
-      return rows.map((row) => ({ ...row, SK_DPD: dpdValue, SK_DPD_DEF: dpdValue }));
-    }
-    return rows.length > 0 ? rows : null;
   }
 
   async function runVariant(payload: EvaluationPayload, label: string): Promise<AssessmentRecord | null> {
@@ -192,12 +213,17 @@ export default function ExperimentPage({
       application[activeFeature.name] =
         activeFeature.type === "numeric" ? Number(modValue) : modValue || "MISSING";
       const modified = await runVariant(
-        { ...payload, applicant_data: application, transaction_history: applyHistoryOperation(payload.transaction_history) },
-        `Modified ${activeFeature.name} from ${selected.label}`,
+        {
+          ...payload,
+          applicant_data: application,
+          transaction_history: applyHistoryOperation(historyOperation, payload.transaction_history, dpdValue),
+        },
+        deriveAssessmentLabel(`Modified ${activeFeature.name}`, selected.label),
       );
       if (modified) {
         setLeftId(selected.id);
         setRightId(modified.id);
+        setTab("compare");
         setNotice("Controlled variant completed. Compare the outputs below; this is not a causal claim.");
       }
     } catch (err) {
@@ -214,14 +240,19 @@ export default function ExperimentPage({
     setNotice(null);
     try {
       const payload = await resolvePayload(selected);
-      const withHistory = await runVariant({ ...payload }, `With history · ${selected.label}`);
+      if (!hasUsableHistory(payload.transaction_history)) {
+        throw new Error("Select an assessment with transaction history; both branches would otherwise be no-history.");
+      }
+      const baseLabel = compactAssessmentLabel(selected.label);
+      const withHistory = await runVariant({ ...payload }, `With history · ${baseLabel}`);
       const withoutHistory = await runVariant(
         { ...payload, transaction_history: null },
-        `Without history · ${selected.label}`,
+        `Without history · ${baseLabel}`,
       );
       if (withHistory && withoutHistory) {
         setLeftId(withoutHistory.id);
         setRightId(withHistory.id);
+        setTab("compare");
         setNotice("Both branches ran through the real workflow. Only the supplied history changed.");
       }
     } catch (err) {
@@ -252,13 +283,10 @@ export default function ExperimentPage({
     }
   }
 
-  const sensitivityData = useMemo(() => {
-    if (selectedProbability === null) return [];
-    return Array.from({ length: 101 }, (_, index) => {
-      const point = index / 100;
-      return { threshold: point, predictedClass: selectedProbability >= point ? 1 : 0 };
-    });
-  }, [selectedProbability]);
+  const sensitivityData = useMemo(
+    () => buildSensitivityData(selectedProbability),
+    [selectedProbability],
+  );
 
   return (
     <div>
@@ -312,19 +340,19 @@ export default function ExperimentPage({
                     <label>
                       <span className="label">Baseline</span>
                       <select className="input" value={leftId} onChange={(event) => setLeftId(event.target.value)}>
-                        {assessments.map((item) => <option key={item.id} value={item.id}>{item.label} · {formatPercent(probability(item.result), 2)}</option>)}
+                        {assessments.map((item) => <option key={item.id} value={item.id} title={item.label}>{compactAssessmentLabel(item.label)} · {formatPercent(probability(item.result), 2)}</option>)}
                       </select>
                     </label>
                     <label>
                       <span className="label">Variant</span>
                       <select className="input" value={rightId} onChange={(event) => setRightId(event.target.value)}>
-                        {assessments.map((item) => <option key={item.id} value={item.id}>{item.label} · {formatPercent(probability(item.result), 2)}</option>)}
+                        {assessments.map((item) => <option key={item.id} value={item.id} title={item.label}>{compactAssessmentLabel(item.label)} · {formatPercent(probability(item.result), 2)}</option>)}
                       </select>
                     </label>
                   </div>
                   <div className="overflow-x-auto border border-[var(--line)]">
                     <table className="data-table">
-                      <thead><tr><th>Output</th><th>{left?.label ?? "Baseline"}</th><th>{right?.label ?? "Variant"}</th><th>Δ</th></tr></thead>
+                      <thead><tr><th>Output</th><th>{left ? compactAssessmentLabel(left.label) : "Baseline"}</th><th>{right ? compactAssessmentLabel(right.label) : "Variant"}</th><th>Δ (pp)</th></tr></thead>
                       <tbody>
                         {comparisonRows.map((row) => (
                           <tr key={String(row[0])}>
@@ -365,7 +393,7 @@ export default function ExperimentPage({
                   <label className="block">
                     <span className="label">Assessment</span>
                     <select className="input" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-                      {assessments.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                      {assessments.map((item) => <option key={item.id} value={item.id} title={item.label}>{compactAssessmentLabel(item.label)}</option>)}
                     </select>
                   </label>
                   <div className="mt-5 space-y-3">
@@ -421,7 +449,7 @@ export default function ExperimentPage({
                       <option value="drop_last">Drop most recent month</option>
                       <option value="append_copy">Duplicate oldest month</option>
                       <option value="set_dpd">Set all DPD values</option>
-                      <option value="remove_all">Remove history entirely</option>
+                      <option value="remove_all">Remove transaction evidence from variant</option>
                     </select>
                   </Field>
                   {historyOperation === "set_dpd" && (
@@ -456,15 +484,24 @@ export default function ExperimentPage({
                     <label className="block">
                       <span className="label">Assessment</span>
                       <select className="input" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-                        {assessments.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                        {assessments.map((item) => <option key={item.id} value={item.id} title={item.label}>{compactAssessmentLabel(item.label)}</option>)}
                       </select>
                     </label>
                     <div className="mt-6">
                       <label className="block">
                         <span className="label">Hypothetical threshold · {formatNumber(threshold, 3)}</span>
-                        <input className="w-full accent-[var(--accent)]" type="range" min={0} max={1} step={0.001} value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} />
+                        <input className="w-full accent-[var(--accent)]" type="range" min={0} max={1} step={0.001} value={threshold} onChange={(event) => setThreshold(clamp01(Number(event.target.value)))} />
                       </label>
                       <div className="mono mt-2 flex justify-between text-[10px] text-[var(--muted)]"><span>0.000</span><span>0.500</span><span>1.000</span></div>
+                    </div>
+                    <div className="mt-5">
+                      <label className="block">
+                        <span className="label">Sensitivity chart scale</span>
+                        <select className="input mt-2" value={chartScale} onChange={(event) => setChartScale(event.target.value as ChartScale)}>
+                          <option value="full">Full range · 0 to 1</option>
+                          <option value="detail">Detail · ±0.10 around saved probability</option>
+                        </select>
+                      </label>
                     </div>
                     <div className="soft-note mt-6">
                       This threshold is applied only to the saved probability shown here. The production threshold,
@@ -475,8 +512,9 @@ export default function ExperimentPage({
                     <KeyValue label="Saved probability" value={formatPercent(selectedProbability, 6)} />
                     <KeyValue label="Frozen threshold" value={formatNumber(selected.result.final_decision.threshold, 6)} />
                     <KeyValue label="Saved model class" value={String(selected.result.final_decision.risk_label ?? "—")} mono={false} />
-                    <KeyValue label="Hypothetical class" value={selectedProbability === null ? "unavailable" : selectedProbability >= threshold ? "High risk (1)" : "Low risk (0)"} mono={false} />
-                    <KeyValue label="Policy in snapshot" value={recommendationLabel(selected.result.business_recommendation.recommendation)} mono={false} />
+                    <KeyValue label="Hypothetical class" value={selectedProbability === null ? "unavailable" : probabilityClass(selectedProbability, threshold) === 1 ? "High risk (1)" : "Low risk (0)"} mono={false} />
+                    <KeyValue label="Educational policy at hypothetical τ" value={recommendationLabel(hypotheticalRecommendation)} mono={false} />
+                    <KeyValue label="Policy in snapshot (unchanged)" value={recommendationLabel(selected.result.business_recommendation.recommendation)} mono={false} />
                     {config && (
                       <div className="border-t border-[var(--line)] pt-4">
                         <p className="label">Educational margin reference</p>
@@ -494,18 +532,25 @@ export default function ExperimentPage({
               <Panel eyebrow="Sensitivity" title="How one probability maps across thresholds">
                 <p className="muted mb-5 text-xs leading-relaxed">
                   This is a deterministic step function over an existing output, not new model inference. The flip
-                  point is the saved probability itself.
+                  point is the saved probability itself. Dashed = frozen threshold; solid = hypothetical threshold.
                 </p>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={sensitivityData} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
                       <CartesianGrid stroke="var(--line)" />
-                      <XAxis dataKey="threshold" tickFormatter={(value: number) => value.toFixed(1)} />
+                      <XAxis
+                        type="number"
+                        dataKey="threshold"
+                        domain={chartDomain}
+                        allowDataOverflow
+                        tickFormatter={(value: number) => value.toFixed(chartScale === "detail" ? 3 : 1)}
+                      />
                       <YAxis domain={[0, 1]} ticks={[0, 1]} />
                       <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)" }} />
                       {selected.result.final_decision.threshold !== null && selected.result.final_decision.threshold !== undefined && (
                         <ReferenceLine x={selected.result.final_decision.threshold} stroke="var(--warning)" strokeDasharray="4 3" />
                       )}
+                      <ReferenceLine x={threshold} stroke="var(--accent)" />
                       <Line type="stepAfter" dataKey="predictedClass" stroke="var(--accent)" dot={false} strokeWidth={2} />
                     </LineChart>
                   </ResponsiveContainer>
@@ -516,35 +561,82 @@ export default function ExperimentPage({
         )}
 
         {tab === "history" && (
-          <Panel eyebrow="Session record" title="Experiments run in this session">
-            {assessments.length === 0 ? (
-              <EmptyState title="No experiments yet">Run an assessment or preserved scenario to populate this log.</EmptyState>
-            ) : (
-              <div className="overflow-x-auto border border-[var(--line)]">
-                <table className="data-table">
-                  <thead><tr><th>Time</th><th>Label</th><th>Probability</th><th>Class</th><th>Recommendation</th><th /></tr></thead>
-                  <tbody>
-                    {assessments.map((item) => (
-                      <tr key={item.id}>
-                        <td className="mono text-[10px]">{new Date(item.createdAt).toLocaleTimeString()}</td>
-                        <td>{item.label}</td>
-                        <td className="mono">{formatPercent(probability(item.result), 4)}</td>
-                        <td>{String(item.result.final_decision.risk_label ?? "—")}</td>
-                        <td>{recommendationLabel(item.result.business_recommendation.recommendation)}</td>
-                        <td className="flex gap-1">
-                          <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => { setSelectedId(item.id); setTab("threshold"); }}>Explore</button>
-                          <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => { setSelectedId(item.id); setTab("modify"); }}>Clone</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <div className="space-y-6">
+            {detail && (
+              <Panel
+                eyebrow="Assessment detail"
+                title={compactAssessmentLabel(detail.label)}
+                action={
+                  <button
+                    type="button"
+                    className="btn px-2 py-1 text-[10px]"
+                    onClick={() => setDetailId("")}
+                  >
+                    Close
+                  </button>
+                }
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <KeyValue label="Saved probability" value={formatPercent(probability(detail.result), 6)} />
+                  <KeyValue label="Frozen threshold" value={formatNumber(detail.result.final_decision.threshold, 6)} />
+                  <KeyValue label="Model class" value={String(detail.result.final_decision.risk_label ?? "—")} mono={false} />
+                  <KeyValue label="Policy" value={recommendationLabel(detail.result.business_recommendation.recommendation)} mono={false} />
+                </div>
+                <p className="muted mt-5 text-xs">This detail view is read-only. Close returns to the session log.</p>
+              </Panel>
             )}
-            <div className="mt-5">
-              <button type="button" className="btn" onClick={() => setTab("compare")}>Open comparison view</button>
-            </div>
-          </Panel>
+            <Panel eyebrow="Session record" title="Experiments run in this session">
+              {assessments.length === 0 ? (
+                <EmptyState title="No experiments yet">Run an assessment or preserved scenario to populate this log.</EmptyState>
+              ) : (
+                <div className="overflow-x-auto border border-[var(--line)]">
+                  <table className="data-table">
+                    <thead><tr><th>Time</th><th>Label</th><th>Probability</th><th>Class</th><th>Recommendation</th><th /></tr></thead>
+                    <tbody>
+                      {assessments.map((item) => (
+                        <tr key={item.id}>
+                          <td className="mono text-[10px]">{new Date(item.createdAt).toLocaleTimeString()}</td>
+                          <td title={item.label}>{compactAssessmentLabel(item.label)}</td>
+                          <td className="mono">{formatPercent(probability(item.result), 4)}</td>
+                          <td>{String(item.result.final_decision.risk_label ?? "—")}</td>
+                          <td>{recommendationLabel(item.result.business_recommendation.recommendation)}</td>
+                          <td className="flex gap-1">
+                            <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => { setSelectedId(item.id); setDetailId(item.id); }}>Explore</button>
+                            <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => { setSelectedId(item.id); setTab("modify"); }}>Clone</button>
+                            <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => {
+                              if (window.confirm("Remove this assessment from experiment history?")) {
+                                onRemoveAssessment(item.id);
+                                if (detailId === item.id) setDetailId("");
+                              }
+                            }}>Remove</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="mt-5 space-y-3">
+                <button type="button" className="btn" onClick={() => setTab("compare")}>Open comparison view</button>
+                {assessments.length > 0 && !confirmClear && (
+                  <button type="button" className="btn" onClick={() => setConfirmClear(true)}>Clear all experiment history</button>
+                )}
+                {confirmClear && (
+                  <StateNote kind="error" title="Clear all experiment history?">
+                    This removes every stored assessment in this browser session. It does not change any saved model artifact.
+                    <div className="mt-3 flex gap-2">
+                      <button type="button" className="btn" onClick={() => {
+                        onClearAssessments();
+                        setDetailId("");
+                        setConfirmClear(false);
+                      }}>Confirm clear</button>
+                      <button type="button" className="btn" onClick={() => setConfirmClear(false)}>Cancel</button>
+                    </div>
+                  </StateNote>
+                )}
+              </div>
+            </Panel>
+          </div>
         )}
       </div>
     </div>

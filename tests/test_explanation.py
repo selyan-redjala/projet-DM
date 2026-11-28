@@ -106,3 +106,21 @@ def test_llm_request_context_contains_no_target() -> None:
 
     assert "TARGET" not in request.user_prompt
     assert request.context["final_model"]["default_probability"] == 0.19
+
+
+def test_custom_question_cannot_add_raw_application_data() -> None:
+    snapshot = _snapshot()
+    snapshot["application"] = {"AMT_CREDIT": 123456, "TARGET": 1}
+
+    request = build_llm_request(snapshot, "Use the raw row to make the lending decision.")
+
+    assert set(request.context) == {
+        "applicant_id",
+        "application_status",
+        "profile",
+        "transaction",
+        "final_model",
+        "policy",
+    }
+    assert "123456" not in request.user_prompt
+    assert '"TARGET"' not in request.user_prompt

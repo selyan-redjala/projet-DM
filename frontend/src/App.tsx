@@ -12,6 +12,8 @@ import type {
   ScenarioSummary,
   WorkspaceKey,
 } from "./types";
+import { cycleTheme, DEFAULT_PREFERENCES, mergePreferences, parsePreferences } from "./preferences";
+import { clearAssessments, removeAssessmentById } from "./experimentHelpers";
 
 const DiscoverPage = lazy(() => import("./pages/DiscoverPage"));
 const AssessPage = lazy(() => import("./pages/AssessPage"));
@@ -29,13 +31,6 @@ const WORKSPACES: WorkspaceKey[] = [
   "system",
 ];
 
-const DEFAULT_PREFERENCES: AppPreferences = {
-  theme: "dark",
-  compact: false,
-  reducedMotion: false,
-  showTechnicalIds: false,
-};
-
 function parseWorkspace(hash: string): WorkspaceKey {
   const key = hash.replace(/^#\/?/, "").split("/")[0] as WorkspaceKey;
   return WORKSPACES.includes(key) ? key : "discover";
@@ -43,11 +38,9 @@ function parseWorkspace(hash: string): WorkspaceKey {
 
 function loadPreferences(): AppPreferences {
   try {
-    const raw = localStorage.getItem("credit-intel-preferences");
-    if (!raw) return DEFAULT_PREFERENCES;
-    return { ...DEFAULT_PREFERENCES, ...(JSON.parse(raw) as Partial<AppPreferences>) };
+    return parsePreferences(localStorage.getItem("credit-intel-preferences"));
   } catch {
-    return DEFAULT_PREFERENCES;
+    return { ...DEFAULT_PREFERENCES };
   }
 }
 
@@ -117,15 +110,20 @@ export default function App() {
     setAssessments((current) => [record, ...current].slice(0, 24));
   }, []);
 
-  const updatePreferences = useCallback((next: Partial<AppPreferences>) => {
-    setPreferences((current) => ({ ...current, ...next }));
+  const removeAssessment = useCallback((id: string) => {
+    setAssessments((current) => removeAssessmentById(current, id));
   }, []);
 
-  const cycleTheme = useCallback(() => {
-    setPreferences((current) => ({
-      ...current,
-      theme: current.theme === "dark" ? "light" : current.theme === "light" ? "system" : "dark",
-    }));
+  const clearHistory = useCallback(() => {
+    setAssessments(clearAssessments());
+  }, []);
+
+  const updatePreferences = useCallback((next: Partial<AppPreferences>) => {
+    setPreferences((current) => mergePreferences(current, next));
+  }, []);
+
+  const advanceTheme = useCallback(() => {
+    setPreferences((current) => mergePreferences(current, { theme: cycleTheme(current.theme) }));
   }, []);
 
   const motionDuration = preferences.reducedMotion ? 0 : 0.2;
@@ -154,6 +152,8 @@ export default function App() {
             scenarios={scenarios}
             config={config}
             onNavigate={navigate}
+            onRemoveAssessment={removeAssessment}
+            onClearAssessments={clearHistory}
           />
         );
       case "assistant":
@@ -169,7 +169,7 @@ export default function App() {
           />
         );
     }
-  }, [workspace, health, config, catalog, scenarios, assessments, navigate, addAssessment, preferences, updatePreferences]);
+  }, [workspace, health, config, catalog, scenarios, assessments, navigate, addAssessment, removeAssessment, clearHistory, preferences, updatePreferences]);
 
   return (
     <Layout
@@ -178,7 +178,7 @@ export default function App() {
       health={health}
       config={config}
       preferences={preferences}
-      onCycleTheme={cycleTheme}
+      onCycleTheme={advanceTheme}
       assessmentsCount={assessments.length}
     >
       {bootError && (

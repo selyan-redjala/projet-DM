@@ -161,6 +161,7 @@ class DiagnosticsService:
             "model": getattr(llm_service, "model", None) if configured else None,
             "base_url": getattr(llm_service, "base_url", None) if configured else None,
             "reachability": "not_configured" if not configured else "not_probed",
+            "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         }
         if not configured:
             status["message"] = "No explanation provider is configured; deterministic fallback is active."

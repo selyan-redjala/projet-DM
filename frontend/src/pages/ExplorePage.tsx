@@ -84,10 +84,16 @@ export default function ExplorePage({ catalog }: { catalog: CatalogResponse | nu
                       {[
                         ["PR-AUC", value(block.test, "pr_auc")],
                         ["ROC-AUC", value(block.test, "roc_auc")],
-                        ["F1 at frozen threshold", value(block.test, "f1_score")],
-                        ["Precision", value(block.test, "precision")],
-                        ["Recall", value(block.test, "recall")],
-                        ["Accuracy", value(block.test, "accuracy")],
+                        ["F1 at frozen τ", value(block.test, "f1_score")],
+                        ["Precision at frozen τ", value(block.test, "precision")],
+                        ["Recall at frozen τ", value(block.test, "recall")],
+                        ["Accuracy at frozen τ", value(block.test, "accuracy")],
+                        ...(key === "transaction"
+                          ? [
+                              ["Precision @ Keras 0.50", value(block.test, "precision_at_default_05")],
+                              ["Recall @ Keras 0.50", value(block.test, "recall_at_default_05")],
+                            ]
+                          : []),
                       ].map(([label, number]) => (
                         <div key={String(label)} className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-2">
                           <span className="muted text-xs">{label}</span>

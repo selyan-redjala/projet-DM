@@ -3,22 +3,60 @@
 Base URL: `http://127.0.0.1:8000/api`
 Interactive documentation: <http://127.0.0.1:8000/docs>
 
-All responses are JSON. Errors use the shape
-`{"error": "<code>", "message": "<description>"}`.
+All responses are JSON. The browser frontend uses the same base URL through the
+Vite `/api` proxy (`VITE_API_BASE_URL` defaults to `/api`).
+
+## Error formats
+
+Two JSON shapes are in use. Application-level failures use the envelope:
+
+```json
+{"error": "<code>", "message": "<description>"}
+```
+
+| HTTP | `error` | Cause |
+|---|---|---|
+| 400 | `invalid_request` | ValueError from coordinator or payload validation |
+| 404 | `not_found` | Unknown scenario or applicant |
+| 422 | `validation_error` | Pydantic validation failure, including unknown keys or `TARGET` |
+| 503 | `artifact_or_data_unavailable` | Missing saved artifact or dataset |
+| 500 | `internal_error` | Unexpected exception; message includes exception type |
+
+Some endpoint-level failures raise FastAPI `HTTPException` instead:
+
+```json
+{"detail": "<description>"}
+```
+
+This applies to an unknown document id on `GET /api/docs/{document_id}` (404)
+and to preprocessing failures on `POST /api/preview/profile` and
+`POST /api/preview/transaction` (422). A malformed JSON body or unknown field on
+those same preview endpoints still uses the `validation_error` envelope above.
 
 ## Endpoints
 
 | Method | Path | Purpose | Loads models? |
 |---|---|---|---|
-| `GET` | `/health` | API status, artifact availability, explanation provider | No |
-| `GET` | `/config` | Non-secret policy and explanation configuration for the UI | No |
-| `GET` | `/metrics` | Saved evaluation metrics for all three agents | No |
-| `GET` | `/scenarios` | Real-applicant scenario metadata | No |
-| `GET` | `/scenarios/{id}` | One real application and optional monthly history | No |
-| `POST` | `/scenarios/{id}/evaluate` | Run the full pipeline on a stored scenario | Yes |
-| `POST` | `/evaluate` | Run the pipeline on a supplied payload | Yes |
+| `GET` | `/api/health` | API status, artifact presence and explanation provider | No |
+| `GET` | `/api/config` | Non-secret policy, explanation and API configuration for the UI | No |
+| `GET` | `/api/metrics` | Saved evaluation metrics for all three agents | No |
+| `GET` | `/api/catalog` | Real schemas, saved metrics and saved evaluation evidence | No |
+| `GET` | `/api/docs` | Allowlisted in-app document list | No |
+| `GET` | `/api/docs/{document_id}` | One allowlisted document as plain text | No |
+| `GET` | `/api/scenarios` | Real-applicant scenario metadata | No |
+| `GET` | `/api/scenarios/{scenario_id}` | One real application and optional monthly history | No |
+| `POST` | `/api/scenarios/{scenario_id}/evaluate` | Run the full pipeline on a stored scenario | Yes |
+| `POST` | `/api/evaluate` | Run the pipeline on a supplied payload | Yes |
+| `POST` | `/api/synthetic/profile` | Generate a deterministic label-free application | No |
+| `POST` | `/api/synthetic/history` | Generate a deterministic label-free monthly history | No |
+| `POST` | `/api/preview/profile` | Run fitted profile preprocessing without scoring | No |
+| `POST` | `/api/preview/transaction` | Run fitted GRU preprocessing without scoring | TensorFlow preprocessing |
+| `GET` | `/api/diagnostics` | Live artifact and inference probes | No, unless `probe_llm=true` |
+| `POST` | `/api/assistant/explain` | Explain a restricted frozen-output snapshot | No |
 
-## `GET /health`
+## `GET /api/health`
+
+Presence check only: it reports saved artifact paths, not live model inference.
 
 ```json
 {
@@ -37,17 +75,18 @@ All responses are JSON. Errors use the shape
 }
 ```
 
-## `GET /config`
+## `GET /api/config`
 
-Returns `policy` (rule name, margins, `educational_only`), `explanation`
-(provider, model, base URL, configured flag) and `api` (version, project root).
-No credentials are included.
+Returns `policy` (rule name and margins), `explanation` (provider, model, base
+URL, configured flag) and `api` (version and `project_root`). No credentials are
+included. `project_root` is a local absolute path and should be reviewed before
+external deployment.
 
-## `GET /metrics`
+## `GET /api/metrics`
 
-Returns `transaction`, `profile` and `decision` blocks. Each block contains
-`available`, `source`, `threshold`, `validation`, `test` and `raw` fields.
-Values are read from saved JSON artifacts; nothing is recomputed.
+Returns `transaction`, `profile` and `decision` blocks read from saved JSON
+artifacts; nothing is recomputed. Transaction precision/recall/F1 at the frozen
+threshold are kept separate from Keras `@0.5` metrics.
 
 ```json
 {
@@ -59,15 +98,29 @@ Values are read from saved JSON artifacts; nothing is recomputed.
 }
 ```
 
-## `GET /scenarios` / `GET /scenarios/{id}`
+## `GET /api/catalog`
 
-Scenario IDs: `history-100021`, `history-100100`, `no-history-100007`.
-The detail response contains `application` (all real columns except `TARGET`)
-and `transaction_history` (real monthly records, or `null`).
+Returns `profile`, `transaction`, `decision`, `metrics`, `feature_importance`,
+`threshold_curve` and `sources`. Source paths are repository-relative. Training
+labels, ROC/PR curve points and raw artifacts are never returned. The class
+imbalance note reports the Profile/Decision rate and the different Transaction
+rate separately.
 
-## `POST /evaluate`
+## `GET /api/docs` and `GET /api/docs/{document_id}`
 
-Request body:
+Only allowlisted project documents are readable. Unknown ids return
+`{"detail": "..."}` with HTTP 404; traversal attempts are rejected.
+
+## Scenarios and evaluation
+
+Scenario ids: `history-100021`, `history-100100`, `no-history-100007`.
+`GET /api/scenarios/{scenario_id}` returns `application` (all real columns
+except `TARGET`) and `transaction_history` (real monthly records, or `null`).
+
+`POST /api/scenarios/{scenario_id}/evaluate` takes no request body. The server
+loads the stored record, so a client cannot inject a label or change the data.
+
+`POST /api/evaluate` accepts:
 
 ```json
 {
@@ -81,8 +134,7 @@ Request body:
 
 `application` is accepted as an alias for `applicant_data`. Unknown top-level
 fields are rejected. Any `TARGET` key anywhere in the payload produces HTTP 422.
-
-Response (abridged):
+The response is abridged below:
 
 ```json
 {
@@ -104,31 +156,88 @@ Response (abridged):
     "model_probability_unchanged": true
   },
   "explanation": {"status": "not_configured", "recommendation": "approve"},
-  "statuses": {"application_validation": "valid_with_warnings", "profile_agent": "predicted", "transaction_agent": "no_history", "decision_agent": "predicted"},
+  "statuses": {
+    "application_validation": "valid_with_warnings",
+    "profile_agent": "predicted",
+    "transaction_agent": "no_history",
+    "decision_agent": "predicted"
+  },
   "warnings": []
 }
 ```
 
-The probability value above is a real observed output for applicant `100007`;
-other numbers in the example payload are illustrative inputs only.
+`evaluation_status` is `completed` only when every stage reached a usable state
+(`valid`, `valid_with_warnings`, `predicted` or `no_history`). A degraded or
+failed stage, even if the Decision Agent still produced a probability, yields
+`degraded`. The probability above is a real observed output for applicant
+`100007`; other numbers in the example request are illustrative inputs only.
 
-## `POST /scenarios/{id}/evaluate`
+## Synthetic generation and previews
 
-No request body. The server loads the real applicant record, so a client cannot
-inject a label or alter the scenario data.
+`POST /api/synthetic/profile` accepts `seed`, `risk_bias` and optional
+`applicant_id`. `POST /api/synthetic/history` accepts `seed`, `months`,
+`risk_bias` and optional `applicant_id`. Both are deterministic and label-free.
 
-## Error codes
+`POST /api/preview/profile` accepts `{"application": {...}}`; it returns the
+preprocessed feature count and preprocessing summary without a score.
+`POST /api/preview/transaction` accepts `{"history": [...]}`; it returns the
+sequence shape, padding summary and preprocessing metadata, or
+`{"status": "no_history", ...}` for an empty history. Both reject `TARGET` with
+the `validation_error` envelope; preprocessing failures use `{"detail": ...}`
+with HTTP 422.
 
-| HTTP | `error` | Cause |
-|---|---|---|
-| 400 | `invalid_request` | ValueError from coordinator or payload validation |
-| 404 | `not_found` | Unknown scenario or applicant |
-| 422 | `validation_error` | Pydantic validation failure, including `TARGET` |
-| 503 | `artifact_or_data_unavailable` | Missing saved artifact or dataset |
-| 500 | `internal_error` | Unexpected exception; message includes exception type |
+## `GET /api/diagnostics`
+
+Supports `refresh=true` to force a live probe and `probe_llm=true` to contact the
+configured explanation provider. By default it reports cached artifact state
+without a network call. Artifact readiness and live inference readiness are
+reported separately.
+
+## `POST /api/assistant/explain`
+
+Accepts only a restricted snapshot of frozen stage outputs. Applicant feature
+values, validation payloads, training labels, raw artifacts and other unknown
+fields are rejected by `extra="forbid"` (HTTP 422).
+
+```json
+{
+  "snapshot": {
+    "applicant_id": 100021,
+    "application_validation": {"status": "valid"},
+    "profile_assessment": {"status": "predicted", "default_probability": 0.18, "threshold": 0.12},
+    "transaction_assessment": {"status": "no_history", "has_history": false},
+    "final_decision": {"status": "predicted", "default_probability": 0.19, "threshold": 0.126},
+    "business_recommendation": {"recommendation": "approve", "reason": "..."}
+  },
+  "user_prompt": "Explain this evaluation",
+  "explanation_enabled": true
+}
+```
+
+Permitted stage fields are `status`, `default_probability`, `threshold`,
+`risk_label`, `predicted_class` and `has_history`. Permitted policy fields are
+`recommendation`, `reason` and `educational_only`. The response is:
+
+```json
+{
+  "status": "not_configured",
+  "source": "deterministic_fallback",
+  "summary": "A grounded summary of the frozen outputs.",
+  "observations": ["Profile Agent produced a probability."],
+  "caveats": ["Educational use only."],
+  "recommendation": "approve",
+  "provider": null,
+  "model": null,
+  "message": "No explanation provider is configured; using deterministic summary."
+}
+```
+
+The recommendation is always copied from the frozen policy output; an LLM never
+changes a probability, threshold, class or recommendation.
 
 ## CORS and frontend configuration
 
 `CORS_ORIGINS` defaults to `http://localhost:5173,http://127.0.0.1:5173`.
 The frontend reads `VITE_API_BASE_URL` (default `/api`) and the Vite dev server
-proxies `/api` to port 8000.
+proxies `/api` to port 8000. Use `http://localhost:5173` in a browser;
+`127.0.0.1:5173` may be refused by the desktop browser environment.

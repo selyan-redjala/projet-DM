@@ -113,13 +113,24 @@ class Coordinator:
             enabled=explanation_enabled,
         )
 
+        healthy_statuses = {"valid", "valid_with_warnings", "predicted", "no_history"}
         for agent_name, status in statuses.items():
-            if status not in {"valid", "valid_with_warnings", "predicted", "no_history"}:
+            if status not in healthy_statuses:
                 warnings.append(f"{agent_name} returned status '{status}'.")
+
+        # Completion means every stage reached a usable state, not merely that
+        # the Decision Agent produced a probability. A degraded Transaction Agent
+        # can coexist with a predicted final result and must not be hidden.
+        evaluation_status = (
+            "completed"
+            if final["status"] == "predicted"
+            and all(status in healthy_statuses for status in statuses.values())
+            else "degraded"
+        )
 
         return {
             "applicant_id": applicant_id,
-            "evaluation_status": "completed" if final["status"] == "predicted" else "degraded",
+            "evaluation_status": evaluation_status,
             "application_validation": application_validation,
             "transaction_assessment": transaction,
             "profile_assessment": profile,

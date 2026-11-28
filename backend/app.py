@@ -24,6 +24,7 @@ from backend.schemas import (
     ErrorResponse,
     EvaluationRequest,
     EvaluationResponse,
+    ExplanationResponse,
     HealthResponse,
     MetricsResponse,
     PreviewProfileRequest,
@@ -260,7 +261,7 @@ def diagnostics(refresh: bool = False, probe_llm: bool = False) -> Dict[str, Any
     return response
 
 
-@app.post("/api/assistant/explain")
+@app.post("/api/assistant/explain", response_model=ExplanationResponse)
 def assistant_explain(payload: AssistantRequest) -> Dict[str, Any]:
     """Explain a frozen evaluation snapshot without modifying its outputs."""
     service = ExplanationService(app.state.llm_service)

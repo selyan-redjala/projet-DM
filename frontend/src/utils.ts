@@ -34,3 +34,16 @@ export function toneClasses(tone: RecommendationTone): string {
   }
   return "border-[var(--warning)] text-[var(--warning)]";
 }
+
+const MAX_GENERATION_SEED = 2_147_483_647;
+
+/**
+ * Resolve the seed for one generation request.
+ *
+ * Ordinary generation advances the seed so each click produces a different
+ * applicant. A locked seed is reused exactly, preserving reproducibility.
+ */
+export function resolveGenerationSeed(currentSeed: number, locked: boolean): number {
+  if (locked) return currentSeed;
+  return currentSeed >= MAX_GENERATION_SEED ? 0 : currentSeed + 1;
+}

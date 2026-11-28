@@ -32,6 +32,11 @@ class BusinessPolicyConfig:
     ``approve_margin``: recommend approval at or below ``threshold - margin``.
     ``reject_margin``: recommend rejection at or above ``threshold + margin``.
     Probabilities in between, or any incomplete evaluation, go to manual review.
+
+    ``manual_review_on_unavailable`` defaults to true: a degraded upstream stage
+    forces manual review even when the final probability is usable. Setting it
+    false records the degraded status but still applies the frozen probability
+    rule. It never overrides a missing final probability.
     """
 
     approve_margin: float = 0.02
@@ -77,50 +82,59 @@ class BusinessPolicy:
         final_status = str(final_decision.get("status") or "not_run")
         statuses = dict(upstream_statuses or {})
 
-        reasons: list[str] = []
+        blocking: list[str] = []
+        notes: list[str] = []
+        rule_reasons: list[str] = []
         recommendation = "manual_review"
 
         if application_validation is not None and application_validation.get("status") == "invalid":
-            reasons.append("Application validation did not produce a usable record.")
+            blocking.append("Application validation did not produce a usable record.")
         if final_status != "predicted":
-            reasons.append(f"Final model status is '{final_status}'; no usable probability was produced.")
+            blocking.append(f"Final model status is '{final_status}'; no usable probability was produced.")
         if probability is None:
-            reasons.append("Final default probability is unavailable.")
+            blocking.append("Final default probability is unavailable.")
         for agent_name, status in statuses.items():
-            if status not in {"predicted", "no_history"}:
-                reasons.append(f"{agent_name} status is '{status}'.")
+            if status in {"predicted", "no_history"}:
+                continue
+            message = f"{agent_name} status is '{status}'."
+            if self.config.manual_review_on_unavailable:
+                blocking.append(message)
+            else:
+                # Opting out only suppresses the forced review; it cannot change
+                # the frozen probability or hide the degraded stage from the audit.
+                notes.append(message)
 
-        if probability is not None and threshold is not None and not reasons:
+        if probability is not None and threshold is not None and not blocking:
             approve_below = threshold - self.config.approve_margin
             reject_above = threshold + self.config.reject_margin
             if probability <= approve_below:
                 recommendation = "approve"
-                reasons.append(
+                rule_reasons.append(
                     f"Probability {probability:.6f} is at or below the illustrative "
                     f"approval boundary {approve_below:.6f}."
                 )
             elif probability >= reject_above:
                 recommendation = "reject"
-                reasons.append(
+                rule_reasons.append(
                     f"Probability {probability:.6f} is at or above the illustrative "
                     f"rejection boundary {reject_above:.6f}."
                 )
             else:
-                reasons.append(
+                rule_reasons.append(
                     f"Probability {probability:.6f} falls in the configurable manual-review "
                     f"band ({approve_below:.6f}, {reject_above:.6f})."
                 )
-        elif not reasons:
-            reasons.append("Evaluation is incomplete, so no automated recommendation is issued.")
 
+        reasons = notes + rule_reasons if not blocking else blocking + notes
         if not reasons:
-            reasons.append("No policy reason was produced.")
+            reasons.append("Evaluation is incomplete, so no automated recommendation is issued.")
 
         return {
             "recommendation": recommendation,
             "reason": " ".join(reasons),
             "rule": "configurable_educational_policy_v1",
             "educational_only": True,
+            "manual_review_on_unavailable": self.config.manual_review_on_unavailable,
             "model_probability_unchanged": True,
             "thresholds": {
                 "decision_threshold": threshold,
