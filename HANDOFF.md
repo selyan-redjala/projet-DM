@@ -3,8 +3,8 @@
 **Project title:** Octroi Décentralisé de Crédit & Analyse de Solvabilité
 **English title:** Decentralized Credit Allocation & Creditworthiness Analysis
 **Repository:** https://github.com/selyan-redjala/projet-DM
-**Last updated:** 27 November 2026
-**Project status:** All four agents, deterministic coordinator, FastAPI backend, React frontend and optional Ollama layer implemented. Section 19 records the final integration state; sections 1–18 describe the original agent-by-agent history and are preserved for provenance.
+**Last updated:** 28 November 2026
+**Project status:** The four agents, deterministic coordinator, educational business policy, FastAPI backend, React frontend, security controls, and optional Ollama explanation adapter are implemented and integrated. The private GitHub `main` branch includes platform PR #3 (merge commit `fb8ae3f`). The frontend is published on Cloudflare Pages; the backend remains local. Full hosting is optional and unfinished. Sections 1–9 preserve the detailed predictive-agent history; later status sections supersede earlier roadmap statements.
 
 ---
 
@@ -53,7 +53,7 @@ The following attribution reflects the work completed so far.
 |---|---|
 | **Yasmine Boudjellil** | Transaction Agent: monthly transaction data preparation, RNN/GRU notebook work, sequence construction, preprocessing, model training, evaluation, saved artifacts, and Transaction Agent implementation |
 | **Selyan Redjala** | Profile Agent: applicant-level data preparation, feature engineering, preprocessing pipeline, Random Forest experiments, model selection, evaluation, saved artifacts, Profile Agent implementation, documentation, and tests |
-| **Third team member** | Decision Agent / Logistic Regression contribution is planned; contributor identity and implementation are not yet recorded |
+| **Mohamed Amine** | Decision Agent / Logistic Regression: OOF meta-data pipeline, model selection, threshold selection, evaluation, implementation, tests, and associated artifacts |
 
 ---
 
@@ -77,69 +77,35 @@ The project is developed mainly in Visual Studio Code, with Google Colab used fo
 
 ## 3.2. Main project structure
 
+The repository now contains the predictive agents and the integrated application platform. This is a representative structure; data files and trained model binaries may be absent from a fresh clone because they are not committed to Git.
+
 ```text
 credit_risk_multi_agent/
-│
 ├── agents/
-│   ├── application_agent/
-│   │
-│   ├── coordinator/
-│   │
-│   ├── decision_agent/
-│   │   ├── README.md
-│   │   └── notebooks/
-│   │       └── 05_logistic_regression.ipynb
-│   │
-│   ├── profile_agent/
-│   │   ├── __init__.py
-│   │   ├── agent.py
-│   │   ├── config.py
-│   │   ├── model.py
-│   │   ├── preprocessing.py
-│   │   ├── README.md
-│   │   ├── notebooks/
-│   │   │   └── 04_random_forest_profile.ipynb
-│   │   └── tests/
-│   │
-│   └── transaction_agent/
-│       ├── __init__.py
-│       ├── agent.py
-│       ├── config.py
-│       ├── model.py
-│       ├── preprocessing.py
-│       ├── README.md
-│       ├── notebooks/
-│       │   └── 03_rnn_transactions.ipynb
-│       ├── llm/
-│       ├── prompts/
-│       └── tests/
-│
+│   ├── application_agent/       # Intake validation and feature preparation
+│   ├── coordinator/             # Deterministic orchestration and business policy
+│   ├── transaction_agent/       # GRU inference, preprocessing, tests, prompts/LLM
+│   ├── profile_agent/           # Random Forest inference and preprocessing
+│   └── decision_agent/          # Logistic Regression meta-model and OOF pipeline
+├── backend/                     # FastAPI app, schemas, catalog, demo, diagnostics, security
+│   └── tests/
+├── frontend/                    # React + TypeScript application and frontend tests
+│   └── src/
+│       ├── components/
+│       └── pages/                # Assess, Assistant, Discover, Explore, Experiment, System
 ├── data/
 │   ├── raw/
 │   └── processed/
-│
-├── models/
-│   ├── profile_agent/
-│   └── transaction_agent/
-│
-├── notebooks/
-│   └── 02_data_cleaning.ipynb
-│
-├── src/
-│   └── common/
-│       ├── config.py
-│       └── llm_base.py
-│
-├── docs/
-│   └── llm_architecture.md
-│
-├── tests/
-│
-├── .gitignore
-└── HANDOFF.md
+├── models/                      # Local model artifacts; generally gitignored
+├── notebooks/                   # Shared data preparation notebook
+├── src/common/                  # Explanation contract and Ollama adapter
+├── docs/                         # Architecture, API, policy, setup, scenarios
+├── tests/                        # Platform, security, explanation, and integration tests
+├── .github/workflows/            # GitHub Pages workflow (not the active public hosting path)
+├── README.md
+├── HANDOFF.md
+└── DEPLOYMENT_READINESS_REPORT.md
 ```
-
-This is a conceptual overview of the current organization, not a guarantee that every listed directory contains completed implementation files.
 
 ## 3.3. Development environment
 
@@ -1782,6 +1748,8 @@ These are software smoke-test examples only. They are not evidence of the credit
 
 ## 9.11. Testing and verification status
 
+**Historical note:** The counts below record an earlier standalone Decision Agent test run. The notebook-state test was subsequently aligned with the preserved executed notebook; use the integrated QA summary in Section 13 for the final platform verification record.
+
 The Decision Agent has dedicated tests for inference, artifact paths, Logistic Regression and fingerprints, and OOF behavior.
 
 Recorded test results:
@@ -1844,123 +1812,68 @@ The branch was successfully pushed to:
 
 The commit author identity is Mohamed Amine's Git name and email. The push itself was performed using the existing authenticated GitHub account on the development computer.
 
-The Pull Request should propose merging:
+This historical feature branch was subsequently integrated into the project mainline. The current repository/PR status is summarized in Section 20.
 
-`feature/decision-agent` → `main`
+## 9.13. Integration status (historical section update)
 
-## 9.13. Remaining work and integration requirements
+At the time the Decision Agent was first documented, the Application Agent, Coordinator, business policy, and end-to-end integration were still listed as future work. That roadmap is now historical and has been superseded: those components were subsequently implemented and integrated. See Sections 10, 14, and 19 for their current implementation and verification status.
 
-The Decision Agent's model training and standalone inference implementation are complete. However, the full multi-agent system is not yet complete.
-
-The remaining implementation work is:
-
-### Application Agent
-
-The Application Agent still needs to be implemented.
-
-It should:
-
-- Receive applicant input.
-- Validate required fields, types, and reasonable values.
-- Report missing or invalid information.
-- Normalize the application record.
-- Provide the validated profile features expected by the Profile Agent.
-
-It must not duplicate the Profile Agent's fitted preprocessing pipeline or train another predictive model.
-
-### Coordinator
-
-The Coordinator is still planned and must be implemented, with LangGraph intended for orchestration.
-
-The expected flow is:
-
-1. Receive the application request.
-2. Call the Application Agent to validate and structure the applicant.
-3. Pass the validated profile features to the Profile Agent.
-4. Route transaction history to the Transaction Agent when it exists.
-5. Handle the Transaction Agent's normal `no_history` response.
-6. Collect the Profile and Transaction probabilities.
-7. Pass the two probabilities and the history indicator to the Decision Agent.
-8. Return the numerical decision-model output.
-9. Optionally request a separate LLM explanation.
-
-### Business decision policy
-
-The system still needs a documented business policy defining how model outputs should translate into actions such as:
-
-- `approve`
-- `reject`
-- `manual_review`
-
-The policy must be justified and should not be assumed to be identical to the model's classification threshold.
-
-### End-to-end testing
-
-The agents must be tested together after Application Agent and Coordinator implementation.
-
-The tests should verify:
-
-- Correct applicant ID alignment.
-- Correct feature names and input types.
-- Correct routing of transaction history.
-- Correct behavior for applicants without transaction history.
-- Correct propagation of model-unavailable and validation errors.
-- Correct Decision Agent inputs and outputs.
-- Consistent final result structure.
-- Separation between numerical predictions and optional LLM explanations.
-
-### Final project status
-
-| Component | Status |
-|---|---|
-| Transaction Agent — GRU | Implemented |
-| Profile Agent — Random Forest | Implemented |
-| Decision Agent — Logistic Regression | Implemented, trained, evaluated, and tested |
-| Application Agent | Not implemented |
-| Coordinator — LangGraph | Not implemented |
-| End-to-end integration | Pending |
-| Business decision policy | Pending |
-| Optional LLM explanation integration | Pending |
-
-The Decision Agent is therefore complete as a standalone predictive component, but its integration into the complete multi-agent workflow remains future work.
+The Decision Agent remains a predictive meta-model, not the business-policy engine. Its probability and predicted class are consumed by the deterministic Coordinator/BusinessPolicy layer; the optional LLM can explain the result but cannot alter it.
 
 
+# 10. Application Agent, Coordinator, Business Policy, and LLM Architecture
 
+This section supersedes the earlier planning-only description. The implementation is deterministic Python orchestration; LangGraph was evaluated and not adopted for the current educational demo.
 
+## 10.1. Application Agent
 
+Location: `agents/application_agent/`
 
+The Application Agent is an intake and validation component, not a predictive model. It validates the submitted application payload, reports missing or invalid fields, prepares the structured profile input expected by the Profile Agent, and handles the transaction-history input passed into the workflow. Its implementation and tests are in `agent.py` and `tests/`.
 
+It does not train a model, calculate a credit-risk probability, or replace the Profile Agent's fitted preprocessing pipeline.
 
+## 10.2. Coordinator and deterministic policy
 
+Location: `agents/coordinator/`
 
+`Coordinator.evaluate()` orchestrates a fixed sequence:
 
+1. Validate and prepare the application through the Application Agent.
+2. Obtain the Profile Agent's Random Forest result.
+3. Route available monthly history to the Transaction Agent; preserve the explicit `no_history` state when history is absent.
+4. Pass the required upstream probabilities and history indicator to the Decision Agent when its input contract can be satisfied.
+5. Apply the separate `BusinessPolicy` to the model result and operational state.
+6. Request an optional explanation from `ExplanationService`.
 
+The Coordinator distinguishes invalid input, missing history, unavailable models, and degraded execution. It does not fabricate missing probabilities. Degraded cases can be routed to `manual_review` with warnings. The policy is an educational demonstration policy, not a validated real-world lending policy.
 
+## 10.3. LLM explanation layer
 
+Shared implementation:
 
+- `src/common/explanation.py`
+- `src/common/ollama.py`
+- `src/common/llm_base.py`
+- `docs/llm_architecture.md`
+- `docs/ollama_setup.md`
 
-# 10. LLM and Coordinator Architecture
+The LLM is strictly an explanation component. It receives a frozen snapshot of already-computed outputs and is not permitted to calculate or alter probabilities, thresholds, predicted classes, or the deterministic policy recommendation. The explanation contract validates the response and preserves the policy recommendation. If the provider is not configured, times out, returns an HTTP error, or produces malformed output, the service falls back to a deterministic grounded explanation.
 
-The predictive models remain responsible for numerical predictions:
+The Ollama adapter uses the shared provider contract and configuration variables including `LLM_PROVIDER`, `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, and `OLLAMA_TIMEOUT_SECONDS`. Tests mock provider HTTP behavior. The configured live LLM path was not verified end-to-end; the local runtime used for the recorded integration checks had the provider unconfigured. Inspect `.env.example` carefully before copying it: its example `LLM_PROVIDER=ollama` value selects Ollama and should only be used when Ollama is actually configured.
 
-- Transaction Agent: GRU probability.
-- Profile Agent: Random Forest probability.
-- Decision Agent: Logistic Regression probability.
+## 10.4. Architecture boundaries
 
-The LLM is intended to explain the result, not replace the predictive models.
+- Application Agent: validation and intake preparation.
+- Profile Agent: applicant-level Random Forest probability.
+- Transaction Agent: monthly-history GRU probability or explicit `no_history`.
+- Decision Agent: Logistic Regression meta-model probability and class.
+- Coordinator / BusinessPolicy: deterministic workflow and educational action recommendation.
+- LLM: optional explanation only.
+- FastAPI: application interface, diagnostics, catalog, and evaluation endpoints.
+- React frontend: user-facing workspaces; it does not invent initial prediction scores.
 
-Shared documentation:
-
-`docs/llm_architecture.md`
-
-Shared infrastructure:
-
-```text
-src/common/config.py
-src/common/llm_base.py
-```
-
-LangGraph is planned for Coordinator orchestration but has not yet been fully implemented.
+The model classification threshold and the educational business-policy rules are distinct. Neither should be presented as a legally or operationally validated lending rule.
 
 ---
 
@@ -2033,7 +1946,7 @@ The Profile notebook was placed at:
 
 `agents/profile_agent/notebooks/04_random_forest_profile.ipynb`
 
-The Decision notebook remains a placeholder.
+The Decision Agent notebook is implemented at `agents/decision_agent/notebooks/05_logistic_regression.ipynb`; its training outputs are intentionally preserved.
 
 ## 11.8. Git synchronization
 
@@ -2045,7 +1958,7 @@ The remote changes were fetched and integrated rather than overwriting remote hi
 
 # 12. Git History and Current Development State
 
-Recorded important commits:
+Earlier agent-development commits included:
 
 | Commit | Description |
 |---|---|
@@ -2053,209 +1966,110 @@ Recorded important commits:
 | `cdeedad` | Project reorganization |
 | `d59297e` | Reorganization and synchronization work |
 | `d430fee` | Transaction Agent refactoring and removal of legacy LLM dependency |
-| `ae33ebb` | Profile Agent implementation by Selyan |
-| `10b7b6f` | Main branch state after Profile Agent integration |
+| `ae33ebb` | Profile Agent implementation |
+| `a0a784b` | Decision Agent implementation contribution |
 
-The current working branch recorded during Decision Agent preparation:
+The later integrated-platform commits and their merge into private GitHub `main` are recorded in Sections 19–20. The current mainline includes PR #3 with merge commit `fb8ae3f`; `dc39872` is the final platform implementation commit immediately below that merge commit.
 
-```text
-feature/decision-agent
-```
+Git commit authorship and the account that pushes a commit are separate concepts. Preserve verified contributor attribution when creating future commits.
 
-It was created from the latest main branch.
-
-At the time of the last recorded check:
-
-- The branch was clean.
-- No Decision Agent implementation files had been changed.
-- The Decision Agent README and notebook were still placeholders.
-
-Check the current state before continuing:
+Check the current repository state before further work:
 
 ```powershell
 git status
-git branch
-git log --oneline -10
+git branch --show-current
+git log --oneline --decorate -10
 ```
 
-## Contributor attribution
+# 13. Testing and Quality Assurance Status
 
-Selyan's Profile Agent contribution was committed as:
+The integrated platform has recorded automated and browser QA. These results are historical verification records from the final integration pass; rerun the commands in the current environment before relying on them after future code changes.
 
-```text
-ae33ebb Implement profile agent with random forest
-```
+## 13.1. Recorded backend and Python tests
 
-Future commits should use the actual contributor's verified Git name and email.
+- Backend/API and platform test run: **196 passed**.
+- The recorded run included one Starlette/httpx deprecation warning; it was not a test failure.
+- Earlier dedicated agent test results remain documented in Sections 6–9.
 
-Git commit authorship and the account that pushes the commit are separate concepts.
+## 13.2. Recorded frontend checks
+
+- Frontend unit/component tests: **39 passed across 9 test files**.
+- TypeScript check: clean.
+- Production frontend build: successful (2,612 modules reported by the build).
+
+## 13.3. Recorded browser verification
+
+The six frontend workspaces loaded during the final browser QA pass. The final recorded browser console error list and failed-request list were both empty. True mobile-device emulation was not performed.
+
+## 13.4. Security and API QA
+
+The final remediation reviewed 16 API routes. The implementation includes public/read-only and throttled route distinctions, operator-only diagnostics, redaction of public diagnostics, generic error handling, assistant-explanation redaction, and an in-process rate limiter. The operator control uses a shared bearer token. These are application-layer safeguards, not a substitute for a production identity provider, TLS termination, or edge security controls.
+
+Known limitations include process-local rate limits, a shared operator token, and no authenticated edge/TLS boundary in the current local-demo setup. See `QA_REMEDIATION_REPORT.md` and `DEPLOYMENT_READINESS_REPORT.md` for the recorded details.
+
+## 13.5. Frozen-model verification rule
+
+The platform integration did not retrain the Transaction, Profile, or Decision models, change their thresholds, regenerate their artifacts, or execute their training notebooks. Future QA should continue to use inference and contract tests unless model changes are explicitly authorized.
 
 ---
 
-# 13. Testing Status
+# 14. Current Project Status (28 November 2026)
 
-Combined Transaction and Profile tests:
-
-```powershell
-.\.venv313\Scripts\python.exe -m pytest agents\profile_agent\tests agents\transaction_agent\tests -v
-```
-
-Recorded result:
-
-```text
-17 passed
-```
-
-The Decision Agent still needs its own test suite.
-
-Planned cases include:
-
-- Both upstream agents return valid probabilities.
-- Transaction Agent returns `no_history`.
-- Transaction Agent returns `model_unavailable`.
-- Profile Agent returns `model_unavailable`.
-- Applicant IDs are correctly aligned.
-- Missing transaction probabilities are handled correctly.
-- Probabilities remain between 0 and 1.
-- Threshold application is correct.
-- Saved artifacts load successfully.
-- Batch predictions preserve applicant IDs and ordering.
-
----
-
-# 14. Current Project Status
-
-| Component | Status | Contributor |
+| Component | Current status | Notes |
 |---|---|---|
-| Home Credit data acquisition | Completed | Project team |
-| Monthly transaction data preparation | Implemented | Yasmine |
-| Transaction sequence generation | Implemented | Yasmine |
-| Transaction GRU | Trained and evaluated | Yasmine |
-| Transaction Agent implementation | Implemented and tested | Yasmine |
-| Profile feature preparation | Implemented | Selyan |
-| Profile preprocessing pipeline | Implemented | Selyan |
-| Profile Random Forest experiments | Completed | Selyan |
-| Profile model selection and evaluation | Completed | Selyan |
-| Profile Agent implementation | Implemented and tested | Selyan |
-| Shared train/validation/test alignment | Verified | Project team |
-| Profile and Transaction OOF predictions | Generated and integrity-checked | Mohamed Amine |
-| Decision meta-dataset construction | Completed and verified | Mohamed Amine |
-| Logistic Regression model selection and training | Completed | Mohamed Amine |
-| Decision threshold selection | Completed using validation data | Mohamed Amine |
-| Decision Agent implementation | Implemented and tested | Mohamed Amine |
-| Decision Agent documentation and artifacts | Documented; model artifacts stored separately from Git | Mohamed Amine |
-| Decision Agent feature branch | Committed and pushed (`feature/decision-agent`) | Mohamed Amine |
-| Application Agent | Not implemented; README/planning only | Pending |
-| Coordinator / LangGraph | Not implemented; README/planning only | Pending |
-| Final integrated workflow | Not implemented | Pending |
-| Business decision policy | Not defined | Project team |
-| LLM explanation integration | Architecture documented; integration pending | Project team |
+| Home Credit data preparation | Completed for the recorded experiments | Large raw/processed datasets are local/Drive resources and are not guaranteed in a fresh clone |
+| Transaction Agent — GRU | Implemented, trained, evaluated, and integrated | Frozen model and threshold; inference supports explicit `no_history` |
+| Profile Agent — Random Forest | Implemented, trained, evaluated, and integrated | Frozen model and threshold; fitted preprocessing is reused at inference |
+| Decision Agent — Logistic Regression | Implemented, trained, evaluated, and integrated | Frozen meta-model and threshold; uses upstream probabilities and history indicator |
+| Application Agent | Implemented and tested | Intake validation and feature preparation; no predictive model |
+| Coordinator | Implemented and tested | Deterministic Python orchestration; LangGraph not used |
+| Educational business policy | Implemented | Separate from model classification; not validated for real lending |
+| LLM explanation layer | Implemented with fallback and mocked-provider tests | Optional; live configured provider path not verified in final QA |
+| FastAPI backend | Implemented and tested | Includes evaluation, scenarios/catalog, metrics, diagnostics, and security controls |
+| React frontend | Implemented and tested | Six workspaces; builds successfully |
+| Local end-to-end workflow | Smoke-tested | Real-model smoke examples recorded in Section 19; artifacts/data must be available locally |
+| GitHub integration | Merged into private `main` | PR #3; merge commit `fb8ae3f` |
+| Public frontend preview | Available on Cloudflare Pages | Static frontend only; backend is not hosted there |
+| Public backend / full deployment | Not completed | Optional; deployment was intentionally paused |
+| Production readiness | Not ready | Security, hosting, dependency pinning, artifact provisioning, and operational gates remain |
 
-**Important:** The Decision Agent is implemented as a predictive component. The system does not yet have a complete business policy that converts its predicted class or probability into an authoritative loan approval, rejection, or manual-review outcome.
+## 14.1. What is complete
+
+The educational multi-agent application has all five workflow components (four agents plus Coordinator), a deterministic educational policy, an optional explanation adapter, a FastAPI backend, and a connected six-workspace frontend. Automated QA and local real-model smoke checks were recorded. The platform commits are merged into the private GitHub `main` branch.
+
+## 14.2. What is not complete
+
+The backend is not publicly hosted. The Cloudflare Pages URL serves the static frontend only. The configured live LLM provider path has not been verified. The project has not passed production deployment gates and must not be described as a production lending system.
 
 ---
 
-# 15. Next Development Phase
+# 15. Remaining Work and Optional Next Steps
 
-The Transaction Agent, Profile Agent, and Decision Agent have been implemented. The next phase is to complete the remaining agents, integrate the existing components, and validate the complete multi-agent workflow.
+Core implementation is complete for the educational demo. Remaining work is primarily documentation, reproducibility, and optional deployment—not implementation of missing agents.
 
-Work should continue in small, independently verifiable stages.
+## 15.1. Immediate repository housekeeping
 
-## Stage 1 — Review and merge the Decision Agent branch
+- Add the updated `HANDOFF.md` and `DEPLOYMENT_READINESS_REPORT.md` to Git in a documentation-only commit after review.
+- Do not commit `frontend.zip`; it is a stale archive and is not needed to build or deploy the frontend.
+- Confirm `git status` and review `git diff` before committing.
 
-- Review the `feature/decision-agent` branch.
-- Verify the implementation, tests, documentation, and model evaluation results.
-- Merge the branch into `main` after approval.
-- Keep the implementation commit attributed to its actual contributor.
+## 15.2. Optional local verification
 
-## Stage 2 — Implement the Application Agent
+When continuing development, verify that the required local data and model artifacts are present, then run backend tests, frontend tests, TypeScript checks, and a production build. Do not execute training notebooks or regenerate model artifacts for routine platform QA.
 
-Create the Application Agent under:
+## 15.3. Optional LLM verification
 
-```text
-agents/application_agent/
-```
+If a live natural-language explanation is desired, configure a local Ollama model explicitly and test the provider path. The system must retain deterministic fallback behavior and must never let the LLM change a prediction or policy outcome.
 
-Responsibilities:
+## 15.4. Optional deployment work
 
-- Receive applicant information.
-- Validate required fields, data types, and acceptable values.
-- Detect missing or malformed information.
-- Produce structured applicant features compatible with the Profile Agent.
-- Return validation errors or warnings when necessary.
+Full hosting is not required by the coursework and was intentionally paused. If revisited, first address the deployment gates in `DEPLOYMENT_READINESS_REPORT.md`: pin dependencies, provision model/data artifacts securely, verify readiness with the diagnostics refresh, configure exact API routing and CORS, add TLS and an authenticated edge boundary, replace process-local rate limiting with shared edge controls, and explicitly configure the LLM provider. Do not make the GitHub repository public just to enable GitHub Pages.
 
-The Application Agent must not duplicate the Profile Agent's predictive model or its fitted preprocessing pipeline.
+## 15.5. Academic delivery
 
-## Stage 3 — Implement the Coordinator
-
-Create the Coordinator under:
-
-```text
-agents/coordinator/
-```
-
-Use LangGraph for orchestration, as planned in the architecture.
-
-The Coordinator should:
-
-1. Receive the applicant request.
-2. Invoke the Application Agent to validate and prepare the data.
-3. Invoke the Profile Agent and Transaction Agent.
-4. Handle applicants without usable transaction history.
-5. Pass the upstream probabilities and history indicator to the Decision Agent.
-6. Collect and organize the outputs.
-7. Optionally request a natural-language explanation from the LLM layer.
-
-The Coordinator must preserve the distinction between prediction, validation, and business decisions.
-
-## Stage 4 — Define the business decision policy
-
-The Decision Agent currently returns a default probability and predicted class. A separate policy is needed to determine whether an application should be approved, rejected, or sent for manual review.
-
-The team must:
-
-- Define the policy and its thresholds.
-- Explain the reasoning behind the selected thresholds.
-- Consider the consequences of false approvals and false rejections.
-- Validate the policy using appropriate evaluation data.
-- Keep the policy separate from the underlying Logistic Regression prediction.
-
-## Stage 5 — Integrate and test the complete system
-
-Connect the Application, Transaction, Profile, Decision, and Coordinator components.
-
-Test:
-
-- Valid applications.
-- Invalid or incomplete applications.
-- Applicants with transaction history.
-- Applicants without transaction history.
-- Missing or unavailable upstream models.
-- Invalid model inputs.
-- Batch processing.
-- Consistent applicant ID alignment.
-- Correct propagation of errors and statuses.
-
-Create end-to-end tests in addition to the existing individual agent tests.
-
-## Stage 6 — Integrate the optional LLM explanation layer
-
-Implement the provider integration and prompt handling.
-
-The LLM may explain the results and summarize relevant information, but it must not:
-
-- Generate or replace numerical model predictions.
-- Modify model probabilities or thresholds.
-- Override the Decision Agent's output.
-- Make an independent credit approval decision.
-
-## Stage 7 — Final evaluation and project delivery
-
-- Run the complete test suite.
-- Evaluate the integrated workflow.
-- Verify reproducibility and artifact availability.
-- Document the final architecture and execution instructions.
-- Prepare the final project demonstration and report.
+- Prepare the final project report and demonstration around the implemented educational workflow.
+- Explain the difference between model probabilities/classes and the separate educational policy recommendation.
+- State the evaluation limitations and that the system is not a validated real lending decision system.
 
 ---
 
@@ -2275,6 +2089,10 @@ The LLM may explain the results and summarize relevant information, but it must 
 12. Preserve correct Git authorship.
 13. Preserve the model artifacts and configurations needed for inference.
 14. Prefer small, verifiable implementation steps.
+15. Keep the LLM explanation-only: it cannot change model outputs or policy recommendations.
+16. Treat the business policy as an educational demonstration, not a validated lending policy.
+17. Do not describe the Cloudflare Pages frontend as a fully hosted application; the backend remains local.
+18. Do not commit stale build archives such as `frontend.zip`.
 
 ---
 
@@ -2337,93 +2155,198 @@ models/profile_agent/
 models/decision_agent/
 ```
 
-## Shared infrastructure
+## Shared infrastructure and platform
 
 ```text
-src/common/config.py
+backend/app.py
+backend/config.py
+backend/security.py
+backend/diagnostics.py
+backend/catalog.py
+src/common/explanation.py
+src/common/ollama.py
 src/common/llm_base.py
-docs/llm_architecture.md
+frontend/src/pages/
+docs/architecture.md
+docs/api.md
+docs/business_policy.md
+docs/ollama_setup.md
+QA_REMEDIATION_REPORT.md
+DEPLOYMENT_READINESS_REPORT.md
 ```
 
 ---
 
-# 18. Final Summary
+# 18. Final Summary of Predictive-Agent Work
 
-Two specialized predictive agents have been implemented.
+The original agent-by-agent work established three separately trained predictive components. Their detailed methodology, data splits, metrics, thresholds, artifacts, and inference contracts are preserved in Sections 6–9.
 
-**Transaction Agent — Yasmine Boudjellil**
+- **Transaction Agent — GRU:** analyzes chronological monthly credit-card behavior and explicitly distinguishes `no_history` from model failure.
+- **Profile Agent — Random Forest:** analyzes application-level features using a fitted preprocessing pipeline and a validation-selected threshold.
+- **Decision Agent — Logistic Regression:** combines Profile and Transaction probabilities with a transaction-history indicator, using OOF predictions for meta-training.
 
-- Prepares monthly credit-card data.
-- Builds chronological applicant sequences.
-- Applies training-only imputation, signed logarithmic transformation, and robust scaling.
-- Trains and evaluates a GRU model.
-- Saves model and preprocessing artifacts.
-- Implements reusable inference behavior, including explicit handling of missing transaction history.
-- Has a tested Python agent implementation.
-
-**Profile Agent — Selyan Redjala**
-
-- Prepares applicant-level application features.
-- Handles missing numerical and categorical information.
-- Handles the special `DAYS_EMPLOYED` anomaly.
-- Builds a reusable ColumnTransformer preprocessing pipeline.
-- Preserves the Transaction Agent's applicant splits.
-- Compares unweighted and balanced Random Forest configurations.
-- Selects the best model using validation PR-AUC.
-- Selects the classification threshold using validation F1-score.
-- Evaluates the model on the untouched test partition.
-- Saves model configuration, preprocessing, split, and evaluation artifacts.
-- Implements a reusable Python Profile Agent with model loading, inference, structured output, and tests.
-
-The two agents have aligned applicant splits and recorded passing tests.
-
-The Decision Agent, Application Agent, coordinator, API, frontend and optional explanation layer were completed after the original stopping point recorded above. Section 19 describes that final integration.
+These predictive components are now integrated through the Application Agent and deterministic Coordinator. The platform and its deployment status are documented in Sections 19–20. All three predictive models, their saved artifacts, and their selected thresholds are frozen for this integration milestone.
 
 ---
 
-# 19. Final platform integration (27 November 2026)
+# 19. Final Platform Integration and Verification (28 November 2026)
 
-## 19.1. What was added
+## 19.1. Integrated implementation milestones
 
-| Milestone | Content | Local commit |
+| Commit | Milestone | Main contents |
 |---|---|---|
-| Coordinator and intake | `agents/application_agent/`, `agents/coordinator/` (deterministic coordinator + educational policy), explanation tests | `f3e0d34` |
-| Backend and Ollama | `backend/` FastAPI app, schemas, real-scenario loader, metrics reader; `src/common/ollama.py`; API/Ollama tests | `ea7e8b3` |
-| Frontend | `frontend/` React 19 + TypeScript + Vite + Tailwind 4 + Recharts + Framer Motion + Lucide, connected to the live API | `c6c42f6` |
-| Documentation and test alignment | Root README, `.env.example`, new docs, corrected notebook-source test | pending in this milestone |
+| `f3e0d34` | Deterministic orchestration and intake | Application Agent, Coordinator, deterministic educational policy, tests |
+| `ea7e8b3` | Backend and explanation provider | FastAPI backend, schemas, demo/scenario support, Ollama adapter, API tests |
+| `c6c42f6` | Connected frontend | React + TypeScript application and assessment workspace |
+| `41e34cf` | Documentation and test alignment | Integrated documentation and notebook-source test alignment |
+| `a7a1663` | Scientific workspace integration | Platform workspace refinements |
+| `7e4f40e` | Workspace refinement | Scientific instrument workspace refinements |
+| `5b7569c` | Integration and QA remediation | Integration fixes and QA remediation |
+| `dc39872` | API hardening and Pages preview configuration | API security hardening and GitHub Pages workflow configuration |
 
-No notebook was executed or modified, no model was retrained, and no saved artifact or threshold was regenerated by these milestones.
+The commits above are included in GitHub PR #3. GitHub created merge commit `fb8ae3f` on `main`.
 
-## 19.2. Implemented architecture
+The integration work did not retrain models, change model thresholds, regenerate saved predictive artifacts, or execute the model-training notebooks.
 
-The FastAPI backend in `backend/app.py` exposes health, config, metrics, scenario listing/detail, a scenario evaluation route and a generic evaluation route. It creates the coordinator lazily so importing the API does not load TensorFlow. Errors are normalized to `{"error", "message"}`.
+## 19.2. Application and orchestration flow
 
-`Coordinator.evaluate()` runs a fixed sequence: Application Agent validation → Profile Random Forest → Transaction GRU (or explicit `no_history`) → Decision Logistic Regression (only when both probabilities exist) → `BusinessPolicy` → `ExplanationService`. Degraded states return `manual_review` with explicit warnings; no probability is fabricated.
+The backend creates the Coordinator lazily so importing the API does not eagerly load TensorFlow. The deterministic workflow validates intake, invokes the Profile and Transaction agents, handles explicit no-history/degraded states, invokes the Decision Agent when its contract can be satisfied, applies the separate educational BusinessPolicy, and optionally generates an explanation.
 
-The React frontend has four pages: Overview, Assessment, Model intelligence and Architecture. It has no initial scores: every number is fetched from the API. The API client and server both reject `TARGET`.
+No probability is fabricated when an upstream model is unavailable. Operationally degraded cases carry warnings and can be routed to manual review. `no_history` is a normal data-availability state and is not equivalent to zero risk or model failure.
 
-## 19.3. Explanation isolation
+## 19.3. FastAPI backend
 
-`src/common/ollama.py` implements the provider-agnostic `BaseLLMService` contract using `urllib.request`, configured by `LLM_PROVIDER=ollama`, `OLLAMA_MODEL`, `OLLAMA_BASE_URL` and `OLLAMA_TIMEOUT_SECONDS`. `src/common/explanation.py` passes a frozen snapshot of already-computed outputs, validates the JSON reply, copies the policy recommendation back into the explanation, and falls back to a deterministic grounded summary on not-configured, timeout, HTTP-error or malformed responses. Tests use mocked HTTP; no live LLM is required.
+The backend lives in `backend/`. It provides health/configuration and metrics information, scenario/catalog discovery, scenario evaluation, generic assessment evaluation, and diagnostics. API schemas and validation prevent `TARGET` from being accepted as an applicant prediction input. Public-facing diagnostics and assistant/explanation outputs are redacted according to the application security layer.
 
-## 19.4. Verified behavior
+The API uses normalized error responses. Security remediation reviewed 16 routes and introduced route access distinctions, throttling, operator-only diagnostics, redaction, generic error handling, and an in-process rate limiter. The operator path uses a shared bearer token. These controls are suitable as application-level protections for an educational local demo, not a complete production security perimeter.
 
-- Real-model smoke check, applicant `100007` (no history): evaluation `completed`; Profile `predicted`; Transaction `no_history`; Decision probability `0.09316932160358764`; threshold `0.12614040083091066`; recommendation `approve`; explanation `not_configured`.
-- Real-model smoke check, applicant `100021` (with real monthly records): full agent chain completed with a live GRU prediction.
-- Exact preserved thresholds: Transaction `0.6220235228538513`; Profile `0.1229657772056629`; Decision `0.12614040083091066`.
-- Saved test metrics: Transaction PR-AUC `0.17675551772117615` / ROC-AUC `0.6619261503219604`; Profile PR-AUC `0.2189003699336755` / ROC-AUC `0.7351785732790984`; Decision PR-AUC `0.22515114052780544` / ROC-AUC `0.7419546445820783`.
+## 19.4. Frontend workspaces
 
-## 19.5. Test note
+The frontend is in `frontend/` and uses React 19, TypeScript, Vite, Tailwind CSS 4, Recharts, Framer Motion, and Lucide icons. Its six main workspaces are:
 
-`agents/decision_agent/tests/test_oof_pipeline.py` originally asserted that every notebook code cell was unexecuted. The preserved Decision Agent notebook intentionally contains executed cells and 18 appended sections, so the source-structure test was updated to validate imports and hashing without rewriting notebook output state. The hash count expectation was updated from 11 to 12 for the added integrity pass. The notebook itself was not changed.
+1. **Assess** — applicant assessment and connected evaluation workflow.
+2. **Assistant** — explanation/assistant interface with output redaction and explanation-contract handling.
+3. **Discover** — guided discovery of the platform and its capabilities.
+4. **Explore** — exploration of model and project information.
+5. **Experiment** — scientific/experimental workspace and model-related exploration.
+6. **System** — system status, diagnostics, and technical information.
 
-## 19.6. Run and verify
+The frontend obtains application data from the API rather than inventing initial prediction scores. It does not submit `TARGET` as an inference feature.
+
+## 19.5. Explanation isolation and Ollama
+
+`src/common/ollama.py` implements the provider adapter using the shared LLM contract. `src/common/explanation.py` constructs a frozen context from outputs already computed by the agents and deterministic policy, validates the response, and preserves the recommendation. On provider-not-configured, timeout, HTTP error, or malformed response, the service uses a deterministic fallback explanation.
+
+The live configured LLM path was not exercised in the final recorded QA pass; provider HTTP behavior was tested with mocks. The LLM remains optional and cannot change probabilities, thresholds, predicted classes, or business-policy outputs.
+
+## 19.6. Recorded real-model smoke checks and frozen metrics
+
+- Applicant `100007` (no transaction history): recorded evaluation completed; Profile status `predicted`; Transaction status `no_history`; Decision probability `0.09316932160358764`; Decision threshold `0.12614040083091066`; educational recommendation `approve`; explanation status `not_configured`.
+- Applicant `100021` (with transaction history): recorded full agent-chain smoke check completed with a GRU prediction using monthly records.
+- Preserved thresholds: Transaction `0.6220235228538513`; Profile `0.1229657772056629`; Decision `0.12614040083091066`.
+- Recorded test PR-AUC / ROC-AUC: Transaction `0.17675551772117615` / `0.6619261503219604`; Profile `0.2189003699336755` / `0.7351785732790984`; Decision `0.22515114052780544` / `0.7419546445820783`.
+
+These are historical smoke-test and evaluation records. The educational recommendation is not a validated real-world credit decision.
+
+## 19.7. QA results
+
+The final recorded QA report states:
+
+- Backend/Python tests: **196 passed**, with one Starlette/httpx deprecation warning.
+- Frontend tests: **39 passed across 9 files**.
+- TypeScript check: clean.
+- Production frontend build: successful (2,612 modules reported).
+- Browser verification: six workspaces loaded; final console errors and failed requests were both empty.
+
+The recorded browser check did not include true mobile-device emulation. The live Ollama provider path was not verified. See `QA_REMEDIATION_REPORT.md` and `DEPLOYMENT_READINESS_REPORT.md` for scope and limitations.
+
+## 19.8. Documentation and test alignment
+
+The Decision Agent notebook retains its executed cells and saved outputs. The notebook-source test was adjusted to check the intended source/import/hash properties rather than requiring every code cell to be unexecuted. The notebook itself was not rewritten or cleared as part of platform integration.
+
+Platform documentation includes `README.md`, `docs/architecture.md`, `docs/api.md`, `docs/business_policy.md`, `docs/ollama_setup.md`, `docs/demo_scenarios.md`, and `docs/orchestration_decision.md`.
+
+## 19.9. Local run and verification
+
+Use the Python 3.13 environment and the configured local artifact/data paths. The previously verified local backend port was 8001 (port 8000 encountered a Windows bind permission issue in that environment):
 
 ```powershell
-.venv313\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
-cd frontend; npm install; npm run dev
-.venv313\Scripts\python.exe -m pytest -q
-cd frontend; npm run test; npm run build
+.\.venv313\Scripts\Activate.ps1
+python -m uvicorn backend.app:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Documentation for the integrated platform: `docs/architecture.md`, `docs/api.md`, `docs/business_policy.md`, `docs/ollama_setup.md`, `docs/demo_scenarios.md`, `docs/orchestration_decision.md` and the root `README.md`.
+In a second terminal, from the repository root:
+
+```powershell
+cd frontend
+$env:VITE_API_BASE_URL="http://127.0.0.1:8001"
+npm run dev -- --port 5173 --strictPort
+```
+
+For verification, from the repository root:
+
+```powershell
+.\.venv313\Scripts\python.exe -m pytest -q
+cd frontend
+npm test
+npm run build
+```
+
+The backend may report models/data as unavailable if the local ignored artifacts or datasets have not been provisioned. A successful frontend build alone does not mean the backend is publicly deployed.
+
+---
+
+# 20. GitHub, Hosting, Deployment Readiness, and Final State (28 November 2026)
+
+## 20.1. GitHub status
+
+The repository remains private:
+
+`https://github.com/selyan-redjala/projet-DM`
+
+Platform branch `feature/platform-completion` was fast-forwarded into local `main`. GitHub then merged PR #3 from that branch. The resulting remote merge commit is:
+
+```text
+fb8ae3f Merge pull request #3 from selyan-redjala/feature/platform-completion
+```
+
+The platform implementation commit immediately below it is `dc39872` (`feat(platform): harden API and configure GitHub Pages preview`). The local `main` branch was subsequently fast-forwarded to `fb8ae3f`. The platform work is therefore on GitHub `main`; the later handoff/report documentation update is a separate local change until committed and pushed.
+
+## 20.2. Frontend preview and backend hosting
+
+The static frontend is available at:
+
+`https://credit-risk-demo.pages.dev/`
+
+It is hosted through Cloudflare Pages. Only the built static frontend is published there. The FastAPI backend, local datasets, and model artifacts are not hosted by that Cloudflare Pages project. Consequently, the public URL is a frontend preview, not a fully hosted end-to-end credit-risk application; API-backed assessment features require a reachable backend.
+
+## 20.3. GitHub Pages attempt
+
+The GitHub Actions workflow `.github/workflows/deploy-pages.yml` builds the frontend using the repository Pages base path and attempts to publish it through GitHub Pages. The build stage succeeded, but creation of the Pages deployment failed with HTTP 404 because Pages was not enabled/available for this private repository under the current plan/settings. This was not a frontend compilation failure. The repository was not made public to work around the limitation; Cloudflare Pages is the static preview path instead.
+
+## 20.4. Deployment readiness
+
+The separate `DEPLOYMENT_READINESS_REPORT.md` records that the local educational demo is ready when its ignored datasets and model artifacts are present, but an external/production deployment is not ready. Key outstanding gates include:
+
+- Pin and verify the complete Python dependency set for the target host.
+- Provision required datasets and model artifacts securely and verify actual inference readiness.
+- Configure exact frontend API base URL, CORS origins, and backend routing.
+- Provide TLS and an authenticated edge/security boundary.
+- Replace process-local rate limiting with shared edge controls suitable for multiple workers/instances.
+- Replace or strengthen the shared operator bearer-token arrangement for any public deployment.
+- Explicitly configure and test the chosen LLM provider, or leave it disabled with deterministic fallback.
+- Build and deploy the frontend from source and verify the complete browser-to-backend workflow.
+
+The health endpoint is a shallow liveness check; diagnostics refresh is needed to assess model/data readiness. The recorded deployment review also notes that the backend's in-process rate limiter is not shared across multiple workers and that no production authentication/TLS boundary was configured in the local demo.
+
+Full hosting is optional for the coursework and was intentionally paused. Do not describe the current setup as production-ready.
+
+## 20.5. Files to keep out of Git
+
+`frontend.zip` was identified as a stale frontend archive and is not required for source-based builds or deployment. Do not commit it. Raw datasets and trained model binaries remain excluded from normal Git tracking; ensure they are provisioned through the documented local/Drive workflow when running real-model inference.
+
+`DEPLOYMENT_READINESS_REPORT.md` is useful project documentation and should be committed with the updated handoff after reviewing its contents. It does not imply that deployment has been completed.
+
+## 20.6. Final project interpretation
+
+The project is a completed educational multi-agent ML application with a local backend, a static public frontend preview, recorded integration QA, and optional explanation generation. It is not a production lending platform, and its educational approval/rejection/manual-review policy has not been validated for real credit decisions. The three predictive agents and their selected thresholds remain frozen for this delivery milestone.
