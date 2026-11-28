@@ -1,0 +1,552 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowRight,
+  FlaskConical,
+  GitCompareArrows,
+  Play,
+  Split,
+} from "lucide-react";
+import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { api, assertNoTarget } from "../api";
+import { EmptyState, Field, KeyValue, PageIntro, Panel, StateNote, Tabs } from "../components/ui";
+import type {
+  AssessmentRecord,
+  CatalogResponse,
+  EvaluationPayload,
+  EvaluationResult,
+  JsonRecord,
+  RuntimeConfig,
+  ScenarioSummary,
+  WorkspaceKey,
+} from "../types";
+import { formatNumber, formatPercent, recommendationLabel } from "../utils";
+
+type ExperimentTab = "compare" | "modify" | "threshold" | "history";
+type HistoryOperation = "none" | "drop_last" | "append_copy" | "set_dpd" | "remove_all";
+
+interface ExperimentPageProps {
+  catalog: CatalogResponse | null;
+  assessments: AssessmentRecord[];
+  scenarios: ScenarioSummary[];
+  config: RuntimeConfig | null;
+  onAssessment: (record: AssessmentRecord) => void;
+  onNavigate: (workspace: WorkspaceKey) => void;
+}
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function makeId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `experiment-${Date.now()}-${Math.random()}`;
+}
+
+function probability(result: EvaluationResult | undefined): number | null {
+  const value = result?.final_decision.default_probability;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function signed(value: number | null, digits = 4): string {
+  if (value === null) return "—";
+  return `${value >= 0 ? "+" : ""}${formatNumber(value, digits)}`;
+}
+
+export default function ExperimentPage({
+  catalog,
+  assessments,
+  scenarios,
+  config,
+  onAssessment,
+  onNavigate,
+}: ExperimentPageProps) {
+  const [tab, setTab] = useState<ExperimentTab>("compare");
+  const [leftId, setLeftId] = useState("");
+  const [rightId, setRightId] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [modFeature, setModFeature] = useState("");
+  const [modValue, setModValue] = useState("");
+  const [historyOperation, setHistoryOperation] = useState<HistoryOperation>("none");
+  const [dpdValue, setDpdValue] = useState(0);
+  const [threshold, setThreshold] = useState(0.5);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (assessments.length === 0) {
+      if (leftId) setLeftId("");
+      if (rightId) setRightId("");
+      if (selectedId) setSelectedId("");
+      return;
+    }
+    const ids = new Set(assessments.map((item) => item.id));
+    const nextLeft = leftId && ids.has(leftId) ? leftId : assessments[0].id;
+    const nextRight =
+      rightId && ids.has(rightId)
+        ? rightId
+        : assessments.length > 1
+          ? (assessments.find((item) => item.id !== nextLeft) ?? assessments[0]).id
+          : "";
+    const nextSelected = selectedId && ids.has(selectedId) ? selectedId : assessments[0].id;
+    if (nextLeft !== leftId) setLeftId(nextLeft);
+    if (nextRight !== rightId) setRightId(nextRight);
+    if (nextSelected !== selectedId) setSelectedId(nextSelected);
+  }, [assessments, leftId, rightId, selectedId]);
+
+  useEffect(() => {
+    if (!modFeature && catalog?.profile.features.length) {
+      setModFeature(catalog.profile.features[0].name);
+      setModValue(String(catalog.profile.features[0].median ?? catalog.profile.features[0].categories?.[0] ?? ""));
+    }
+  }, [catalog, modFeature]);
+
+  const left = assessments.find((item) => item.id === leftId) ?? null;
+  const right = assessments.find((item) => item.id === rightId) ?? null;
+  const selected = assessments.find((item) => item.id === selectedId) ?? null;
+  const activeFeature = catalog?.profile.features.find((feature) => feature.name === modFeature) ?? null;
+  const selectedProbability = probability(selected?.result);
+
+  const comparisonRows = useMemo(() => {
+    if (!left || !right) return [];
+    const lp = probability(left.result);
+    const rp = probability(right.result);
+    return [
+      ["Default probability", formatPercent(lp, 4), formatPercent(rp, 4), signed(rp !== null && lp !== null ? rp - lp : null, 4)],
+      ["Final threshold", formatNumber(left.result.final_decision.threshold, 6), formatNumber(right.result.final_decision.threshold, 6), "—"],
+      ["Threshold class", String(left.result.final_decision.risk_label ?? "—"), String(right.result.final_decision.risk_label ?? "—"), "—"],
+      ["Policy recommendation", recommendationLabel(left.result.business_recommendation.recommendation), recommendationLabel(right.result.business_recommendation.recommendation), "—"],
+      ["Transaction status", String(left.result.transaction_assessment.status ?? "—"), String(right.result.transaction_assessment.status ?? "—"), "—"],
+      ["Evaluation status", left.result.evaluation_status, right.result.evaluation_status, "—"],
+    ];
+  }, [left, right]);
+
+  async function resolvePayload(record: AssessmentRecord): Promise<EvaluationPayload> {
+    let application = record.request.applicant_data;
+    let history = record.request.transaction_history ?? null;
+    if (!application || Object.keys(application).length === 0) {
+      const scenarioId = record.request.source_label;
+      if (!scenarioId) throw new Error("This assessment did not retain an editable input payload.");
+      const detail = await api.scenario(scenarioId);
+      application = detail.application;
+      history = detail.transaction_history ?? null;
+    }
+    assertNoTarget(application);
+    if (history) assertNoTarget(history);
+    return {
+      applicant_id: record.request.applicant_id ?? asNumber(application.SK_ID_CURR),
+      applicant_data: application,
+      transaction_history: history,
+      explanation_enabled: true,
+    };
+  }
+
+  function applyHistoryOperation(history: JsonRecord[] | null | undefined): JsonRecord[] | null {
+    const rows = history ? history.map((row) => ({ ...row })) : [];
+    if (historyOperation === "remove_all") return null;
+    if (historyOperation === "drop_last") return rows.length > 0 ? rows.slice(0, -1) : rows;
+    if (historyOperation === "append_copy") {
+      if (rows.length === 0) return rows;
+      const oldest = rows[0];
+      const month = asNumber(oldest.MONTHS_BALANCE);
+      return [{ ...oldest, MONTHS_BALANCE: month === null ? -rows.length - 1 : month - 1 }, ...rows];
+    }
+    if (historyOperation === "set_dpd") {
+      return rows.map((row) => ({ ...row, SK_DPD: dpdValue, SK_DPD_DEF: dpdValue }));
+    }
+    return rows.length > 0 ? rows : null;
+  }
+
+  async function runVariant(payload: EvaluationPayload, label: string): Promise<AssessmentRecord | null> {
+    try {
+      const result = await api.evaluatePayload(payload);
+      const record: AssessmentRecord = {
+        id: makeId(),
+        label,
+        createdAt: new Date().toISOString(),
+        result,
+        request: payload,
+      };
+      onAssessment(record);
+      return record;
+    } catch (err) {
+      throw err instanceof Error ? err : new Error("Variant evaluation failed.");
+    }
+  }
+
+  async function runModified() {
+    if (!selected) return;
+    setRunning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload = await resolvePayload(selected);
+      if (!activeFeature || !payload.applicant_data) throw new Error("Select a feature to modify.");
+      const application = { ...payload.applicant_data };
+      application[activeFeature.name] =
+        activeFeature.type === "numeric" ? Number(modValue) : modValue || "MISSING";
+      const modified = await runVariant(
+        { ...payload, applicant_data: application, transaction_history: applyHistoryOperation(payload.transaction_history) },
+        `Modified ${activeFeature.name} from ${selected.label}`,
+      );
+      if (modified) {
+        setLeftId(selected.id);
+        setRightId(modified.id);
+        setNotice("Controlled variant completed. Compare the outputs below; this is not a causal claim.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Modified experiment failed.");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function runHistoryContrast() {
+    if (!selected) return;
+    setRunning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload = await resolvePayload(selected);
+      const withHistory = await runVariant({ ...payload }, `With history · ${selected.label}`);
+      const withoutHistory = await runVariant(
+        { ...payload, transaction_history: null },
+        `Without history · ${selected.label}`,
+      );
+      if (withHistory && withoutHistory) {
+        setLeftId(withoutHistory.id);
+        setRightId(withHistory.id);
+        setNotice("Both branches ran through the real workflow. Only the supplied history changed.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "History contrast failed.");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function runScenarioComparison(id: string) {
+    setRunning(true);
+    setError(null);
+    try {
+      const result = await api.evaluateScenario(id);
+      const record: AssessmentRecord = {
+        id: makeId(),
+        label: `Demo ${id}`,
+        createdAt: new Date().toISOString(),
+        result,
+        request: { applicant_id: scenarios.find((item) => item.id === id)?.applicant_id, source_label: id },
+      };
+      onAssessment(record);
+      setNotice(`Assessment for ${id} was added to experiment history.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Scenario evaluation failed.");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const sensitivityData = useMemo(() => {
+    if (selectedProbability === null) return [];
+    return Array.from({ length: 101 }, (_, index) => {
+      const point = index / 100;
+      return { threshold: point, predictedClass: selectedProbability >= point ? 1 : 0 };
+    });
+  }, [selectedProbability]);
+
+  return (
+    <div>
+      <PageIntro
+        index="04"
+        title="Controlled experiments on the same preserved pipeline"
+        description="Duplicate an assessment, change one input, and rerun the real workflow. Comparisons show differences in model outputs; they do not establish causal effects or change the frozen production threshold."
+        aside={<span className="tag">{assessments.length} stored assessment{assessments.length === 1 ? "" : "s"}</span>}
+      />
+
+      <Tabs
+        items={[
+          { key: "compare", label: "Scenario comparison" },
+          { key: "modify", label: "Modify & rerun" },
+          { key: "threshold", label: "Threshold playground" },
+          { key: "history", label: "Experiment history" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {(error || notice) && (
+        <div className="mt-6 space-y-3">
+          {error && <StateNote kind="error">{error}</StateNote>}
+          {notice && <StateNote kind="success">{notice}</StateNote>}
+        </div>
+      )}
+
+      <div className="pt-7">
+        {tab === "compare" && (
+          <div className="space-y-6">
+            {assessments.length < 2 ? (
+              <>
+                <EmptyState title="At least two assessments are needed">
+                  Run preserved scenarios or assessments from the Assess workspace, then compare them here.
+                </EmptyState>
+                <Panel eyebrow="Quick runs" title="Evaluate preserved applicants">
+                  <div className="flex flex-wrap gap-2">
+                    {scenarios.map((scenario) => (
+                      <button key={scenario.id} type="button" className="btn" onClick={() => void runScenarioComparison(scenario.id)} disabled={running}>
+                        <Play className="size-3.5" /> {scenario.id}
+                      </button>
+                    ))}
+                  </div>
+                </Panel>
+              </>
+            ) : (
+              <>
+                <Panel eyebrow="Side by side" title="Real outputs from two executions">
+                  <div className="mb-5 grid gap-4 sm:grid-cols-2">
+                    <label>
+                      <span className="label">Baseline</span>
+                      <select className="input" value={leftId} onChange={(event) => setLeftId(event.target.value)}>
+                        {assessments.map((item) => <option key={item.id} value={item.id}>{item.label} · {formatPercent(probability(item.result), 2)}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="label">Variant</span>
+                      <select className="input" value={rightId} onChange={(event) => setRightId(event.target.value)}>
+                        {assessments.map((item) => <option key={item.id} value={item.id}>{item.label} · {formatPercent(probability(item.result), 2)}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="overflow-x-auto border border-[var(--line)]">
+                    <table className="data-table">
+                      <thead><tr><th>Output</th><th>{left?.label ?? "Baseline"}</th><th>{right?.label ?? "Variant"}</th><th>Δ</th></tr></thead>
+                      <tbody>
+                        {comparisonRows.map((row) => (
+                          <tr key={String(row[0])}>
+                            <td>{row[0]}</td><td className="mono">{row[1]}</td><td className="mono">{row[2]}</td><td className="mono">{row[3]}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Panel>
+                <Panel eyebrow="Interpretation" title="What this comparison can and cannot say">
+                  <p className="muted text-sm leading-relaxed">
+                    Both rows were produced by the same frozen artifacts and coordinator. If inputs differ in more
+                    than one field, the difference is descriptive rather than attributable. The policy recommendation
+                    stays a separate educational layer.
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <button type="button" className="btn" onClick={() => setTab("modify")}>
+                      <GitCompareArrows className="size-3.5" /> Create a controlled variant
+                    </button>
+                    <button type="button" className="btn" onClick={() => onNavigate("assistant")}>
+                      Ask the assistant about this snapshot <ArrowRight className="size-3.5" />
+                    </button>
+                  </div>
+                </Panel>
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === "modify" && (
+          <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+            <Panel eyebrow="Source snapshot" title="Duplicate one assessment">
+              {!selected ? (
+                <EmptyState title="No assessment available">Run one in Assess or evaluate a preserved scenario.</EmptyState>
+              ) : (
+                <>
+                  <label className="block">
+                    <span className="label">Assessment</span>
+                    <select className="input" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+                      {assessments.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  <div className="mt-5 space-y-3">
+                    <KeyValue label="Probability" value={formatPercent(probability(selected.result), 4)} />
+                    <KeyValue label="History status" value={String(selected.result.transaction_assessment.status ?? "—")} />
+                    <KeyValue label="Recommendation" value={recommendationLabel(selected.result.business_recommendation.recommendation)} mono={false} />
+                  </div>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    {scenarios.map((scenario) => (
+                      <button key={scenario.id} type="button" className="btn" onClick={() => void runScenarioComparison(scenario.id)} disabled={running}>
+                        + {scenario.id}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </Panel>
+
+            <div className="space-y-6">
+              <Panel eyebrow="One-field modification" title="Change a profile input and rerun">
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.5fr)]">
+                  <Field label="Exact profile feature">
+                    <select className="input input-mono" value={modFeature} onChange={(event) => {
+                      setModFeature(event.target.value);
+                      const feature = catalog?.profile.features.find((item) => item.name === event.target.value);
+                      setModValue(String(feature?.median ?? feature?.categories?.[0] ?? ""));
+                    }}>
+                      {(catalog?.profile.features ?? []).map((feature) => <option key={feature.name} value={feature.name}>{feature.name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Replacement value">
+                    {activeFeature?.type === "categorical" ? (
+                      <select className="input input-mono" value={modValue} onChange={(event) => setModValue(event.target.value)}>
+                        <option value="MISSING">MISSING</option>
+                        {(activeFeature.categories ?? []).map((category) => <option key={String(category)} value={String(category)}>{String(category)}</option>)}
+                      </select>
+                    ) : (
+                      <input className="input input-mono" type="number" step="any" value={modValue} onChange={(event) => setModValue(event.target.value)} />
+                    )}
+                  </Field>
+                </div>
+                {activeFeature && <p className="muted mt-3 text-xs leading-relaxed">{activeFeature.description}</p>}
+                <button type="button" className="btn btn-primary mt-5" onClick={() => void runModified()} disabled={running || !selected || !activeFeature}>
+                  <FlaskConical className="size-3.5" /> Run controlled variant
+                </button>
+              </Panel>
+
+              <Panel eyebrow="History modification" title="Compare with and without transaction evidence">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="History operation">
+                    <select className="input" value={historyOperation} onChange={(event) => setHistoryOperation(event.target.value as HistoryOperation)}>
+                      <option value="none">Keep original history</option>
+                      <option value="drop_last">Drop most recent month</option>
+                      <option value="append_copy">Duplicate oldest month</option>
+                      <option value="set_dpd">Set all DPD values</option>
+                      <option value="remove_all">Remove history entirely</option>
+                    </select>
+                  </Field>
+                  {historyOperation === "set_dpd" && (
+                    <Field label="DPD value"><input className="input input-mono" type="number" min={0} value={dpdValue} onChange={(event) => setDpdValue(Number(event.target.value))} /></Field>
+                  )}
+                </div>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button type="button" className="btn" onClick={() => void runModified()} disabled={running || !selected}>
+                    <Split className="size-3.5" /> Run modified-history variant
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => void runHistoryContrast()} disabled={running || !selected}>
+                    Run with / without history pair
+                  </button>
+                </div>
+                <p className="muted mt-4 text-xs leading-relaxed">
+                  The no-history run uses the documented coordinator branch. It is not treated as a zero-risk
+                  transaction prediction.
+                </p>
+              </Panel>
+            </div>
+          </div>
+        )}
+
+        {tab === "threshold" && (
+          <div className="space-y-6">
+            <Panel eyebrow="Hypothetical only" title="Threshold playground">
+              {!selected ? (
+                <EmptyState title="Select an assessment first">Choose a stored result to explore its saved probability.</EmptyState>
+              ) : (
+                <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+                  <div>
+                    <label className="block">
+                      <span className="label">Assessment</span>
+                      <select className="input" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+                        {assessments.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                      </select>
+                    </label>
+                    <div className="mt-6">
+                      <label className="block">
+                        <span className="label">Hypothetical threshold · {formatNumber(threshold, 3)}</span>
+                        <input className="w-full accent-[var(--accent)]" type="range" min={0} max={1} step={0.001} value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} />
+                      </label>
+                      <div className="mono mt-2 flex justify-between text-[10px] text-[var(--muted)]"><span>0.000</span><span>0.500</span><span>1.000</span></div>
+                    </div>
+                    <div className="soft-note mt-6">
+                      This threshold is applied only to the saved probability shown here. The production threshold,
+                      model classification, and policy recommendation in the stored snapshot remain unchanged.
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <KeyValue label="Saved probability" value={formatPercent(selectedProbability, 6)} />
+                    <KeyValue label="Frozen threshold" value={formatNumber(selected.result.final_decision.threshold, 6)} />
+                    <KeyValue label="Saved model class" value={String(selected.result.final_decision.risk_label ?? "—")} mono={false} />
+                    <KeyValue label="Hypothetical class" value={selectedProbability === null ? "unavailable" : selectedProbability >= threshold ? "High risk (1)" : "Low risk (0)"} mono={false} />
+                    <KeyValue label="Policy in snapshot" value={recommendationLabel(selected.result.business_recommendation.recommendation)} mono={false} />
+                    {config && (
+                      <div className="border-t border-[var(--line)] pt-4">
+                        <p className="label">Educational margin reference</p>
+                        <p className="mono mt-2 text-[11px]">
+                          approve ≤ τ − {config.policy.approve_margin} · reject ≥ τ + {config.policy.reject_margin}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Panel>
+
+            {selected && selectedProbability !== null && (
+              <Panel eyebrow="Sensitivity" title="How one probability maps across thresholds">
+                <p className="muted mb-5 text-xs leading-relaxed">
+                  This is a deterministic step function over an existing output, not new model inference. The flip
+                  point is the saved probability itself.
+                </p>
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={sensitivityData} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+                      <CartesianGrid stroke="var(--line)" />
+                      <XAxis dataKey="threshold" tickFormatter={(value: number) => value.toFixed(1)} />
+                      <YAxis domain={[0, 1]} ticks={[0, 1]} />
+                      <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)" }} />
+                      {selected.result.final_decision.threshold !== null && selected.result.final_decision.threshold !== undefined && (
+                        <ReferenceLine x={selected.result.final_decision.threshold} stroke="var(--warning)" strokeDasharray="4 3" />
+                      )}
+                      <Line type="stepAfter" dataKey="predictedClass" stroke="var(--accent)" dot={false} strokeWidth={2} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </Panel>
+            )}
+          </div>
+        )}
+
+        {tab === "history" && (
+          <Panel eyebrow="Session record" title="Experiments run in this session">
+            {assessments.length === 0 ? (
+              <EmptyState title="No experiments yet">Run an assessment or preserved scenario to populate this log.</EmptyState>
+            ) : (
+              <div className="overflow-x-auto border border-[var(--line)]">
+                <table className="data-table">
+                  <thead><tr><th>Time</th><th>Label</th><th>Probability</th><th>Class</th><th>Recommendation</th><th /></tr></thead>
+                  <tbody>
+                    {assessments.map((item) => (
+                      <tr key={item.id}>
+                        <td className="mono text-[10px]">{new Date(item.createdAt).toLocaleTimeString()}</td>
+                        <td>{item.label}</td>
+                        <td className="mono">{formatPercent(probability(item.result), 4)}</td>
+                        <td>{String(item.result.final_decision.risk_label ?? "—")}</td>
+                        <td>{recommendationLabel(item.result.business_recommendation.recommendation)}</td>
+                        <td className="flex gap-1">
+                          <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => { setSelectedId(item.id); setTab("threshold"); }}>Explore</button>
+                          <button type="button" className="btn px-2 py-1 text-[10px]" onClick={() => { setSelectedId(item.id); setTab("modify"); }}>Clone</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="mt-5">
+              <button type="button" className="btn" onClick={() => setTab("compare")}>Open comparison view</button>
+            </div>
+          </Panel>
+        )}
+      </div>
+    </div>
+  );
+}

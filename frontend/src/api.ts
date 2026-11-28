@@ -1,10 +1,20 @@
 import type {
+  CatalogResponse,
+  DiagnosticsResponse,
+  DocumentDetail,
+  DocumentSummary,
+  EvaluationPayload,
   EvaluationResult,
+  ExplanationResult,
   HealthResponse,
   MetricsResponse,
+  PreviewProfileResponse,
+  PreviewTransactionResponse,
   RuntimeConfig,
   ScenarioDetail,
   ScenarioSummary,
+  SyntheticHistoryResponse,
+  SyntheticProfileResponse,
 } from "./types";
 
 const RAW_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
@@ -53,15 +63,71 @@ export const api = {
   scenario: (id: string) => request<ScenarioDetail>(`/scenarios/${encodeURIComponent(id)}`),
   metrics: () => request<MetricsResponse>("/metrics"),
   config: () => request<RuntimeConfig>("/config"),
+  catalog: () => request<CatalogResponse>("/catalog"),
+  docs: () => request<{ documents: DocumentSummary[] }>("/docs"),
+  document: (id: string) =>
+    request<DocumentDetail>(`/docs/${encodeURIComponent(id)}`),
+  diagnostics: (refresh = false, probeLlm = false) =>
+    request<DiagnosticsResponse>(
+      `/diagnostics?refresh=${refresh ? "true" : "false"}&probe_llm=${probeLlm ? "true" : "false"}`,
+    ),
+  syntheticProfile: (params: { seed: number; risk_bias: number; applicant_id?: number | null }) => {
+    assertNoTarget(params);
+    return request<SyntheticProfileResponse>("/synthetic/profile", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+  syntheticHistory: (params: {
+    seed: number;
+    months: number;
+    risk_bias: number;
+    applicant_id?: number | null;
+  }) => {
+    assertNoTarget(params);
+    return request<SyntheticHistoryResponse>("/synthetic/history", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+  previewProfile: (application: Record<string, unknown>) => {
+    assertNoTarget(application);
+    return request<PreviewProfileResponse>("/preview/profile", {
+      method: "POST",
+      body: JSON.stringify({ application }),
+    });
+  },
+  previewTransaction: (history: Array<Record<string, unknown>>) => {
+    assertNoTarget(history);
+    return request<PreviewTransactionResponse>("/preview/transaction", {
+      method: "POST",
+      body: JSON.stringify({ history }),
+    });
+  },
   evaluateScenario: (id: string) =>
     request<EvaluationResult>(`/scenarios/${encodeURIComponent(id)}/evaluate`, {
       method: "POST",
     }),
-  evaluatePayload: (payload: Record<string, unknown>) => {
+  evaluatePayload: (payload: EvaluationPayload | Record<string, unknown>) => {
     assertNoTarget(payload);
     return request<EvaluationResult>("/evaluate", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+  explainSnapshot: (
+    snapshot: EvaluationResult,
+    userPrompt: string | null,
+    enabled: boolean,
+  ) => {
+    assertNoTarget(snapshot);
+    return request<ExplanationResult>("/assistant/explain", {
+      method: "POST",
+      body: JSON.stringify({
+        snapshot,
+        user_prompt: userPrompt,
+        explanation_enabled: enabled,
+      }),
     });
   },
 };

@@ -27,10 +27,10 @@ export function recommendationLabel(recommendation: string | undefined): string 
 
 export function toneClasses(tone: RecommendationTone): string {
   if (tone === "positive") {
-    return "border-teal-300/30 bg-teal-300/10 text-teal-200";
+    return "border-[var(--positive)] text-[var(--positive)]";
   }
   if (tone === "negative") {
-    return "border-rose-300/30 bg-rose-300/10 text-rose-200";
+    return "border-[var(--negative)] text-[var(--negative)]";
   }
-  return "border-amber-300/30 bg-amber-300/10 text-amber-100";
+  return "border-[var(--warning)] text-[var(--warning)]";
 }

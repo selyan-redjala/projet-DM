@@ -46,6 +46,68 @@ describe("api client", () => {
       "TARGET is not accepted.",
     );
   });
+
+  it("reads catalog, diagnostics and documentation through the additive endpoints", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ documents: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.catalog();
+    await api.diagnostics(false, true);
+    await api.docs();
+    await api.document("api");
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/catalog",
+      "/api/diagnostics?refresh=false&probe_llm=true",
+      "/api/docs",
+      "/api/docs/api",
+    ]);
+  });
+
+  it("posts synthetic and preview requests as JSON without a training label", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ status: "ok" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.syntheticProfile({ seed: 7, risk_bias: 0.2 });
+    await api.syntheticHistory({ seed: 7, months: 4, risk_bias: 0.1 });
+    await api.previewProfile({ AMT_CREDIT: 1000 });
+    await api.previewTransaction([{ AMT_BALANCE: 10 }]);
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/synthetic/profile",
+      "/api/synthetic/history",
+      "/api/preview/profile",
+      "/api/preview/transaction",
+    ]);
+    for (const call of fetchMock.mock.calls) {
+      expect(call[1]).toEqual(expect.objectContaining({ method: "POST" }));
+      expect(JSON.stringify(call[1]?.body)).not.toContain("TARGET");
+    }
+  });
+
+  it("sends an explanation request against a frozen snapshot", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ status: "disabled" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const snapshot = {
+      evaluation_status: "completed",
+      final_decision: { default_probability: 0.05 },
+    };
+
+    const result = await api.explainSnapshot(snapshot as never, "Why?", false);
+
+    expect(result.status).toBe("disabled");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/assistant/explain",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          snapshot,
+          user_prompt: "Why?",
+          explanation_enabled: false,
+        }),
+      }),
+    );
+  });
 });
 
 describe("assertNoTarget", () => {

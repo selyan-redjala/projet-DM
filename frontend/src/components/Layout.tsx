@@ -1,123 +1,171 @@
 import type { ReactNode } from "react";
-import { Activity, BrainCircuit, Gauge, Info, ShieldCheck } from "lucide-react";
-import type { HealthResponse, RuntimeConfig } from "../types";
-
-export type PageKey = "home" | "evaluate" | "models" | "about";
+import {
+  Compass,
+  FlaskConical,
+  Microscope,
+  MessagesSquare,
+  ScanLine,
+  SlidersHorizontal,
+} from "lucide-react";
+import type { AppPreferences, HealthResponse, RuntimeConfig, WorkspaceKey } from "../types";
 
 interface NavItem {
-  key: PageKey;
+  key: WorkspaceKey;
+  index: string;
   label: string;
-  icon: typeof Activity;
+  icon: typeof Compass;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { key: "home", label: "Overview", icon: Gauge },
-  { key: "evaluate", label: "Assessment", icon: Activity },
-  { key: "models", label: "Model intelligence", icon: BrainCircuit },
-  { key: "about", label: "Architecture", icon: Info },
+const WORKSPACES: NavItem[] = [
+  { key: "discover", index: "01", label: "Discover", icon: Compass },
+  { key: "assess", index: "02", label: "Assess", icon: ScanLine },
+  { key: "explore", index: "03", label: "Explore", icon: Microscope },
+  { key: "experiment", index: "04", label: "Experiment", icon: FlaskConical },
+  { key: "assistant", index: "05", label: "Intelligence Assistant", icon: MessagesSquare },
 ];
 
+const SYSTEM_ITEM: NavItem = {
+  key: "system",
+  index: "SYS",
+  label: "System & settings",
+  icon: SlidersHorizontal,
+};
+
 interface LayoutProps {
-  page: PageKey;
-  onNavigate: (page: PageKey) => void;
+  workspace: WorkspaceKey;
+  onNavigate: (workspace: WorkspaceKey) => void;
   health: HealthResponse | null;
   config: RuntimeConfig | null;
+  preferences: AppPreferences;
+  onCycleTheme: () => void;
+  assessmentsCount: number;
   children: ReactNode;
 }
 
 export default function Layout({
-  page,
+  workspace,
   onNavigate,
   health,
   config,
+  preferences,
+  onCycleTheme,
+  assessmentsCount,
   children,
 }: LayoutProps) {
-  const current = NAV_ITEMS.find((item) => item.key === page) ?? NAV_ITEMS[0];
-  const modelsReady = health
-    ? Object.values(health.models).filter(Boolean).length
-    : 0;
+  const current = [...WORKSPACES, SYSTEM_ITEM].find((item) => item.key === workspace) ?? WORKSPACES[0];
+  const modelsReady = health ? Object.values(health.models).filter(Boolean).length : 0;
+  const apiConnected = health?.status === "ok";
+
+  function renderNavItem(item: NavItem) {
+    const Icon = item.icon;
+    const active = item.key === workspace;
+    return (
+      <button
+        key={item.key}
+        type="button"
+        onClick={() => onNavigate(item.key)}
+        aria-current={active ? "page" : undefined}
+        className={`group flex w-full shrink-0 items-center gap-3 border-l-2 px-4 py-3 text-left transition ${
+          active
+            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]"
+            : "border-transparent text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
+        }`}
+      >
+        <Icon className={`size-4 ${active ? "text-[var(--accent)]" : ""}`} />
+        <span className="min-w-0">
+          <span className="block truncate text-[13px]">{item.label}</span>
+          <span className="mono block text-[9px] tracking-[0.14em] text-[var(--faint)]">
+            {item.index}
+          </span>
+        </span>
+      </button>
+    );
+  }
 
   return (
-    <div className="min-h-screen lg:flex">
-      <aside className="border-b border-white/10 bg-[#080d18]/90 backdrop-blur-xl lg:fixed lg:inset-y-0 lg:w-72 lg:border-b-0 lg:border-r">
-        <div className="flex items-center gap-3 px-6 py-6">
-          <div className="grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-teal-300/25 to-sky-400/15 ring-1 ring-teal-200/25">
-            <ShieldCheck className="size-5 text-teal-200" />
+    <div className={preferences.compact ? "min-h-screen text-sm" : "min-h-screen"}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-[var(--surface)] focus:px-4 focus:py-2 focus:text-[var(--ink)]"
+      >
+        Skip to content
+      </a>
+
+      <aside className="border-b border-[var(--line)] bg-[var(--surface)] lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-72 lg:flex-col lg:border-b-0 lg:border-r">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-6 py-6">
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 place-items-center border border-[var(--accent)] font-serif text-lg text-[var(--accent)]">
+              <span aria-hidden>∑</span>
+            </div>
+            <div>
+              <p className="font-serif text-base leading-tight">Credit Intelligence</p>
+              <p className="mono mt-1 text-[9px] uppercase tracking-[0.18em] text-[var(--faint)]">
+                Research platform
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-semibold tracking-wide text-white">Solvency Studio</p>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-slate-500">
-              Multi-agent credit risk
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={onCycleTheme}
+            className="btn btn-quiet hidden px-2 py-1 text-[10px] uppercase tracking-widest lg:inline-flex"
+            aria-label={`Theme: ${preferences.theme}. Click to change.`}
+          >
+            {preferences.theme}
+          </button>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-4 pb-4 lg:flex-col lg:px-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = item.key === page;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => onNavigate(item.key)}
-                className={`flex shrink-0 items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${
-                  active
-                    ? "bg-white/10 text-white ring-1 ring-white/10"
-                    : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                }`}
-              >
-                <Icon className={`size-4 ${active ? "text-teal-200" : ""}`} />
-                {item.label}
-              </button>
-            );
-          })}
+        <nav
+          aria-label="Primary workspaces"
+          className="flex gap-1 overflow-x-auto px-3 py-3 lg:mt-2 lg:flex-col lg:overflow-visible lg:px-0"
+        >
+          {WORKSPACES.map(renderNavItem)}
+          <div className="hidden lg:my-3 lg:block lg:border-t lg:border-[var(--line)]" />
+          {renderNavItem(SYSTEM_ITEM)}
         </nav>
 
-        <div className="hidden px-6 py-5 lg:block">
-          <div className="panel-soft rounded-2xl p-4">
-            <p className="text-[11px] uppercase tracking-[0.18em] text-slate-500">Runtime</p>
-            <div className="mt-3 flex items-center gap-2">
-              <span className="relative flex size-2">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-teal-300 opacity-60" />
-                <span className="relative inline-flex size-2 rounded-full bg-teal-300" />
-              </span>
-              <span className="text-sm text-slate-200">
-                {health ? `${modelsReady}/3 models online` : "Checking services…"}
-              </span>
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-slate-500">
-              Explanations: {config?.explanation.configured ? config.explanation.model : "offline fallback"}
-            </p>
+        <div className="hidden mt-auto border-t border-[var(--line)] px-6 py-5 lg:block">
+          <p className="eyebrow">Runtime</p>
+          <div className="mt-3 flex items-center gap-2 text-xs">
+            <span className="signal-dot" data-tone={apiConnected ? "positive" : "warning"} />
+            <span>{apiConnected ? `API connected · ${modelsReady}/3 models` : "API not connected"}</span>
           </div>
+          <p className="muted mt-2 text-[11px] leading-relaxed">
+            {assessmentsCount} assessment{assessmentsCount === 1 ? "" : "s"} in this session
+          </p>
+          <p className="faint mono mt-3 text-[10px]">v{config?.api.version ?? "—"}</p>
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1 lg:ml-72">
-        <header className="border-b border-white/10 px-5 py-6 sm:px-8 lg:px-10">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0 lg:ml-72">
+        <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]/95 px-5 py-4 backdrop-blur-sm sm:px-8 lg:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.22em] text-teal-200/70">
-                Credit intelligence workspace
+              <p className="mono text-[10px] uppercase tracking-[0.2em] text-[var(--accent)]">
+                {current.index} / {current.label}
               </p>
-              <h1 className="mt-1 text-2xl font-semibold text-white sm:text-3xl">
-                {current.label}
-              </h1>
+              <p className="muted mt-1 text-[11px]">
+                Deterministic pipeline · frozen artifacts · educational outputs
+              </p>
             </div>
-            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs text-slate-300">
-              <span className={`size-2 rounded-full ${health?.status === "ok" ? "bg-emerald-300" : "bg-amber-300"}`} />
-              {health?.status === "ok" ? "API connected" : "Connecting"}
-              {config?.api.version ? ` · v${config.api.version}` : ""}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tag">
+                <span className="signal-dot" data-tone={apiConnected ? "positive" : "warning"} />
+                {apiConnected ? "API online" : "API offline"}
+              </span>
+              <button type="button" onClick={onCycleTheme} className="btn lg:hidden">
+                Theme: {preferences.theme}
+              </button>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1400px] px-5 py-8 sm:px-8 lg:px-10">
+        <main id="main-content" className="mx-auto max-w-[1500px] px-5 py-8 sm:px-8 lg:px-10">
           {children}
         </main>
 
-        <footer className="mx-auto max-w-[1400px] px-5 pb-10 text-xs leading-relaxed text-slate-600 sm:px-8 lg:px-10">
-          Educational research platform. Model outputs and policy recommendations are not lending decisions and do not disclose training labels.
+        <footer className="mx-auto max-w-[1500px] border-t border-[var(--line)] px-5 py-6 text-[11px] leading-relaxed text-[var(--faint)] sm:px-8 lg:px-10">
+          Probabilities are model outputs. Thresholds were fixed on validation data. Policy recommendations are
+          configurable, educational, and never lending decisions. No training label is disclosed.
         </footer>
       </div>
     </div>

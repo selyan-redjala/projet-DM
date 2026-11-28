@@ -27,6 +27,8 @@ class EvaluationRequest(BaseModel):
         for payload in (self.applicant_data, self.application):
             if payload and "TARGET" in payload:
                 raise ValueError("TARGET is a training label and cannot be submitted.")
+        if self.transaction_history and any("TARGET" in row for row in self.transaction_history):
+            raise ValueError("TARGET is a training label and cannot be submitted.")
         return self
 
 
@@ -74,6 +76,65 @@ class EvaluationResponse(BaseModel):
     explanation: Dict[str, Any]
     statuses: Dict[str, str]
     warnings: List[str]
+
+
+class SyntheticProfileRequest(BaseModel):
+    """Parameters for a deterministic, training-only synthetic application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    risk_bias: float = Field(default=0.0, ge=-1.0, le=1.0)
+    applicant_id: Optional[int] = None
+
+
+class SyntheticHistoryRequest(BaseModel):
+    """Parameters for a deterministic, training-only synthetic monthly history."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    months: int = Field(default=12, ge=1, le=96)
+    risk_bias: float = Field(default=0.0, ge=-1.0, le=1.0)
+    applicant_id: Optional[int] = None
+
+
+class PreviewProfileRequest(BaseModel):
+    """Application payload to inspect after the exact fitted preprocessing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    application: Dict[str, Any]
+
+    @model_validator(mode="after")
+    def reject_target(self) -> "PreviewProfileRequest":
+        if "TARGET" in self.application:
+            raise ValueError("TARGET is a training label and cannot be submitted.")
+        return self
+
+
+class PreviewTransactionRequest(BaseModel):
+    """Monthly records to inspect after the exact fitted preprocessing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    history: List[Dict[str, Any]]
+
+    @model_validator(mode="after")
+    def reject_target(self) -> "PreviewTransactionRequest":
+        if any("TARGET" in record for record in self.history):
+            raise ValueError("TARGET is a training label and cannot be submitted.")
+        return self
+
+
+class AssistantRequest(BaseModel):
+    """A frozen evaluation snapshot plus a grounded explanation question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot: EvaluationResponse
+    user_prompt: Optional[str] = Field(default=None, max_length=2000)
+    explanation_enabled: bool = True
 
 
 class ErrorResponse(BaseModel):

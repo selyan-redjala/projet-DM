@@ -12,19 +12,28 @@ from fastapi.responses import JSONResponse
 
 from agents.coordinator import BusinessPolicy
 from agents.coordinator.coordinator import Coordinator
+from backend.catalog import CatalogService
 from backend.config import Settings
 from backend.demo import DemoScenarioService
+from backend.diagnostics import DiagnosticsService
+from backend.docs import DocumentationService
 from backend.metrics import MetricsService
 from backend.schemas import (
+    AssistantRequest,
     ConfigResponse,
     ErrorResponse,
     EvaluationRequest,
     EvaluationResponse,
     HealthResponse,
     MetricsResponse,
+    PreviewProfileRequest,
+    PreviewTransactionRequest,
     ScenarioDetail,
     ScenarioSummary,
+    SyntheticHistoryRequest,
+    SyntheticProfileRequest,
 )
+from backend.synthetic import SyntheticService
 from src.common.config import PROJECT_ROOT
 from src.common.explanation import ExplanationService
 from src.common.ollama import OllamaLLMService
@@ -52,6 +61,9 @@ app.state.coordinator_lock = threading.Lock()
 app.state.llm_service = OllamaLLMService.from_env()
 app.state.demo_service = DemoScenarioService()
 app.state.metrics_service = MetricsService()
+app.state.catalog_service = CatalogService()
+app.state.synthetic_service = SyntheticService(app.state.catalog_service)
+app.state.diagnostics_service = DiagnosticsService()
 
 
 def _get_coordinator() -> Coordinator:
@@ -157,6 +169,18 @@ def metrics() -> Dict[str, Any]:
     return app.state.metrics_service.get_summary()
 
 
+@app.get("/api/docs")
+def list_documents() -> Dict[str, Any]:
+    """List allowlisted project documents available to the in-app reader."""
+    return {"documents": DocumentationService.list_documents()}
+
+
+@app.get("/api/docs/{document_id}")
+def get_document(document_id: str) -> Dict[str, Any]:
+    """Return one allowlisted project document as plain text."""
+    return DocumentationService.get_document(document_id)
+
+
 @app.get("/api/config", response_model=ConfigResponse)
 def runtime_config() -> Dict[str, Any]:
     """Expose non-secret runtime configuration used by the UI."""
@@ -180,3 +204,68 @@ def runtime_config() -> Dict[str, Any]:
             "project_root": str(PROJECT_ROOT),
         },
     }
+
+
+@app.get("/api/catalog")
+def catalog() -> Dict[str, Any]:
+    """Return real schemas, saved metrics and saved evaluation evidence."""
+    return app.state.catalog_service.get_catalog()
+
+
+@app.post("/api/synthetic/profile")
+def synthetic_profile(payload: SyntheticProfileRequest) -> Dict[str, Any]:
+    """Generate a synthetic application from training-only metadata."""
+    return app.state.synthetic_service.generate_profile(
+        seed=payload.seed,
+        risk_bias=payload.risk_bias,
+        applicant_id=payload.applicant_id,
+    )
+
+
+@app.post("/api/synthetic/history")
+def synthetic_history(payload: SyntheticHistoryRequest) -> Dict[str, Any]:
+    """Generate a coherent synthetic monthly credit-card history."""
+    return app.state.synthetic_service.generate_history(
+        seed=payload.seed,
+        months=payload.months,
+        risk_bias=payload.risk_bias,
+        applicant_id=payload.applicant_id,
+    )
+
+
+@app.post("/api/preview/profile")
+def preview_profile(payload: PreviewProfileRequest) -> Dict[str, Any]:
+    """Run the exact fitted profile preprocessing without scoring the applicant."""
+    try:
+        return app.state.synthetic_service.preview_profile(payload.application)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Application could not be preprocessed: {exc}") from exc
+
+
+@app.post("/api/preview/transaction")
+def preview_transaction(payload: PreviewTransactionRequest) -> Dict[str, Any]:
+    """Run the exact fitted GRU preprocessing without scoring the history."""
+    try:
+        return app.state.synthetic_service.preview_transaction(payload.history)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"History could not be preprocessed: {exc}") from exc
+
+
+@app.get("/api/diagnostics")
+def diagnostics(refresh: bool = False, probe_llm: bool = False) -> Dict[str, Any]:
+    """Return live readiness probes; artifact presence is reported separately."""
+    result = app.state.diagnostics_service.probe(refresh=refresh)
+    response = dict(result)
+    response["llm"] = DiagnosticsService.llm_status(app.state.llm_service, probe=probe_llm)
+    return response
+
+
+@app.post("/api/assistant/explain")
+def assistant_explain(payload: AssistantRequest) -> Dict[str, Any]:
+    """Explain a frozen evaluation snapshot without modifying its outputs."""
+    service = ExplanationService(app.state.llm_service)
+    return service.explain(
+        payload.snapshot.model_dump(),
+        user_prompt=payload.user_prompt,
+        enabled=payload.explanation_enabled,
+    )
