@@ -16,7 +16,7 @@ The 11 QA defects addressed in `QA_REMEDIATION_REPORT.md` are fixed and verified
 - Frontend: `39 passed` in 9 files; typecheck clean; production build clean (`2612` modules). One type-only update reflects the nullable `api.project_root` contract.
 - Browser: six workspaces loaded; final console errors `[]`; final failed requests `[]`.
 - `git diff --check`: exit `0`; nothing staged.
-- `frontend.zip`: unchanged, `46,478,013` bytes, SHA-256 `A527172F1C63906E598EA92AFEB709B316DED61867D315957C79A3CF803712CD`.
+- `frontend.zip`: unchanged at the time of the deployment review (`46,478,013` bytes, SHA-256 `A527172F1C63906E598EA92AFEB709B316DED61867D315957C79A3CF803712CD`); subsequently removed during pre-submission cleanup.
 
 ## Readiness matrix
 
@@ -30,7 +30,7 @@ The 11 QA defects addressed in `QA_REMEDIATION_REPORT.md` are fixed and verified
 | Absolute paths and raw reports | **Remediated at app level** | `GET /api/config` now returns `api.project_root: null`. `GET /api/metrics` returns `raw: null` and fixed artifact labels/None for `source`; aggregate metrics and thresholds are unchanged. `GET /api/catalog` still uses repository-relative source names and excludes curve points/raw datasets. No raw dataset rows or training labels are served. | Keep these fields redacted in any fork or reverse-proxy rewrite; expose only documented summary fields. Retain `TARGET` rejection and allowlisted docs. |
 | LLM defaults and timeouts | **Acceptable only with explicit configuration control** | Explanation is optional. `OllamaLLMService` is configured only when `LLM_PROVIDER=ollama` and a model is set; default base URL `http://127.0.0.1:11434`, generation timeout `20s`, `temperature=0`, `num_predict=500`, JSON response format. Diagnostics reachability probing clamps timeout to `5s`. Failures fall back deterministically; the LLM cannot change probabilities, thresholds, classes, or recommendations. Local runtime reported `configured: false`, and the browser received `deterministic_fallback`. `.env.example` currently sets `LLM_PROVIDER=ollama`, so copying it literally would enable Ollama. | Decide explicitly between unset (fallback-only) and a configured provider with a reachable model. If enabled, verify the live path separately (it was intentionally not tested here) and expose no credentials. Align `.env.example` guidance with the chosen deployment mode. |
 | Health versus readiness | **Partial** | `GET /api/health` always reports `status: ok` and checks only whether artifact files exist; it does not load models or run inference. `GET /api/diagnostics` reports artifact presence, preprocessing, model loading, inference readiness, and optional LLM reachability, but caches results unless `refresh=true`. | Use diagnostics with `refresh=true` as the deployment readiness probe; keep health as a shallow liveness signal. Restrict the refresh/LLM-probe parameters as above. |
-| `frontend.zip` | **Not required** | The archive is untracked and predates the remediation; it would ship stale behavior. Source, `package.json`, and `frontend/package-lock.json` are sufficient to reproduce the verified build. | Do not deploy this archive. Build from source with `npm ci && npm run build`; regenerate an archive only if an offline transfer format is genuinely required, then re-verify it. |
+| `frontend.zip` | **Removed in cleanup** | The archive was untracked and predated the remediation; it would have shipped stale behavior. Source, `package.json`, and `frontend/package-lock.json` are sufficient to reproduce the verified build. | Do not restore this archive. Build from source with `npm ci && npm run build`; regenerate an archive only if an offline transfer format is genuinely required, then re-verify it. |
 | Deployment action | **Not performed** | No service was deployed, no provider was configured, and no production host or TLS termination was set up. | Use a reverse proxy with TLS, exact CORS origins, restricted diagnostics, and an authenticated boundary. Treat outputs as educational only. |
 
 ## Public API security remediation (2026-11-28)
@@ -73,7 +73,7 @@ All 16 registered routes were classified; the educational demo remains usable wi
 - `POST /api/assistant/explain` keeps the same response keys, but `provider` and `model` are now always `null`. Provider failures use a fixed generic `message`; successful generation keeps the validated explanation text. The existing UI renders `—` for the redacted provider/model line, so no redesign or type change was needed.
 - `/api/metrics` `raw` is `null`, and `source` is a fixed label or `None`. All aggregate metric fields used by the dashboard are unchanged.
 - Public `/api/diagnostics` now reports `method: "public_summary"` and `llm.reachability: "operator_only"` with null provider fields. The existing UI reads `llm.reachability` as a string, so layout and controls are unchanged, but the Refresh/Probe buttons no longer trigger live probes unless the operator token is supplied by the deployment.
-- No threshold, model artifact, dataset, notebook, provider configuration, or `frontend.zip` content was changed.
+- No threshold, model artifact, dataset, notebook, or provider configuration was changed. The stale `frontend.zip` was later removed during pre-submission cleanup; see `docs/repository_cleanup.md`.
 
 ### Verification
 
@@ -100,7 +100,7 @@ All 16 registered routes were classified; the educational demo remains usable wi
 4. Keep `project_root` and raw metric reports redacted in public responses.
 5. Set exact CORS origins and the production `/api` routing/base URL.
 6. Explicitly choose fallback-only or configured Ollama; if configured, test the live provider path.
-7. Build from source; do not use the stale `frontend.zip`.
+7. Build from source; the stale `frontend.zip` was removed and must not be restored.
 8. Retain the educational-use warning; this is not a validated lending product.
 
 ## Known untested limitations
@@ -115,5 +115,5 @@ All 16 registered routes were classified; the educational demo remains usable wi
 ## Static frontend preview status (GitHub Pages)
 
 - `.github/workflows/deploy-pages.yml` builds only `frontend/` with `npm ci` and `npm run build -- --base=/projet-DM/`, then publishes `frontend/dist` with the official GitHub Pages Actions. Manual `workflow_dispatch` and pushes to `main` are supported.
-- Local verification used the exact deployment base path `/projet-DM/`; the production build succeeded and `dist/index.html` referenced `/projet-DM/assets/...`.
-- This is a static frontend preview only. No backend, model artifact, dataset, `.env`, or `frontend.zip` is bundled. Backend-dependent actions fail visibly unless `VITE_API_BASE_URL` is set to a real API origin (as a non-secret repository variable) or `/api` is routed to a real backend by a reverse proxy.
+- The recorded deployment verification used the exact deployment base path `/projet-DM/` and succeeded with `dist/index.html` referencing `/projet-DM/assets/...`. The fresh cleanup verification ran `npm run build` without that optional base argument; current `dist/index.html` again references `/assets/...`.
+- This is a static frontend preview only. No backend, model artifact, dataset, or `.env` is bundled; the stale `frontend.zip` was removed. Backend-dependent actions fail visibly unless `VITE_API_BASE_URL` is set to a real API origin (as a non-secret repository variable) or `/api` is routed to a real backend by a reverse proxy.

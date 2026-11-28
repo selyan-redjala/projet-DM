@@ -8,7 +8,6 @@ joblib
 tensorflow
 jupyter
 ipykernel
-flask
 fastapi
 uvicorn[standard]
 pydantic

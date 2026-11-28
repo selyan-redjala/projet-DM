@@ -14,7 +14,7 @@ Outcome: all 11 defects have a code, documentation, or evidence correction; auto
 | Production build | clean | clean (`2612` modules) |
 | `git diff --check` | clean apart from CRLF notices | exit `0`, no whitespace errors |
 | Git index | empty | empty; nothing staged, committed, pushed, or merged |
-| `frontend.zip` | `46,478,013` bytes | unchanged; SHA-256 `A527172F1C63906E598EA92AFEB709B316DED61867D315957C79A3CF803712CD` |
+| `frontend.zip` | `46,478,013` bytes | unchanged at QA time (SHA-256 `A527172F1C63906E598EA92AFEB709B316DED61867D315957C79A3CF803712CD`); removed during pre-submission cleanup |
 
 ## Defect-by-defect correction
 

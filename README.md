@@ -62,6 +62,8 @@ notebooks/             Original notebooks, unmodified by the platform
 tests/                 Cross-component tests
 ```
 
+The repository intentionally excludes the empty legacy `website/` Flask scaffold, the three zero-cell notebooks `06`/`07`/`08`, the zero-byte `tests/test_agents.py` / `tests/test_preprocessing.py` placeholders, and the stale `frontend.zip` archive. See [docs/repository_cleanup.md](docs/repository_cleanup.md) for the exact deletion list and verification results. `data/raw/creditcard.csv` is still present as auxiliary fraud data, but no executed fraud experiment is claimed. `notebooks/02_data_cleaning.ipynb` is preserved: it contains 60 cells even though it has no saved outputs. Zero-byte `.gitkeep` and `__init__.py` files remain because they preserve directories and Python packages.
+
 ## Prerequisites
 
 - Python 3.13 with TensorFlow support for full end-to-end GRU inference. Use `.venv313`; other environments may lack TensorFlow.

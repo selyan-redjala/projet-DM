@@ -40,8 +40,8 @@ Each predictive agent owns its own domain-specific preprocessing pipeline and ar
 | Agent | Input Modality | Preprocessing Owner | Saved Artifacts Location |
 |---|---|---|---|
 | **Transaction Agent (GRU)** | Monthly credit-card sequences (up to 96 months × 26 features) | `agents/transaction_agent/preprocessing.py` & `config.py` | `models/transaction_agent/` (`transaction_preprocessing_config.json`, `transaction_robust_scaler.joblib`, `transaction_split_ids.npz`) |
-| **Profile Agent (Random Forest)** *(planned)* | Tabular applicant-level socio-professional features (`application_train.csv`) | `agents/profile_agent/preprocessing.py` *(to be built)* | `models/profile_agent/` *(to be created during Profile Agent implementation)* |
-| **Decision Agent (Logistic Regression)** *(planned)* | Combined agent probability outputs + availability flags (`has_history`) | `agents/decision_agent/` *(to be built)* | `models/decision_agent/` *(to be created during Decision Agent implementation)* |
+| **Profile Agent (Random Forest)** — IMPLEMENTED | Tabular applicant-level socio-professional features (`application_train.csv`) | `agents/profile_agent/preprocessing.py` | `models/profile_agent/` |
+| **Decision Agent (Logistic Regression)** — IMPLEMENTED | Combined agent probability outputs + availability flags (`has_history`) | `agents/decision_agent/preprocessing.py` | `models/decision_agent/` |
 
 **Rule:** Do not move `transaction_preprocessing_config.json` or `transaction_robust_scaler.joblib` into a shared folder, and do not reuse Transaction Agent scaling/imputation rules for the Profile Agent.
 

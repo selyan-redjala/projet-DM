@@ -107,6 +107,8 @@ credit_risk_multi_agent/
 └── DEPLOYMENT_READINESS_REPORT.md
 ```
 
+**Pre-submission cleanup.** The empty legacy `website/` Flask scaffold, the zero-cell notebooks `06_fraud_detection.ipynb`, `07_model_evaluation.ipynb`, and `08_multi_agent_testing.ipynb`, the zero-byte `tests/test_agents.py` and `tests/test_preprocessing.py` placeholders, and the stale untracked `frontend.zip` archive were removed. Their removal does not delete an experiment result: those notebooks had no cells or saved outputs. `data/raw/creditcard.csv` remains as auxiliary fraud data, but no fraud experiment was completed in this workspace. `notebooks/02_data_cleaning.ipynb` remains intentionally because it contains 60 cells, even though no saved execution output is present. Zero-byte `.gitkeep` and `__init__.py` files are preserved as directory/package markers. See `docs/repository_cleanup.md` for the exact deletion list, preserved files, and fresh verification results.
+
 ## 3.3. Development environment
 
 - Windows.
@@ -2049,9 +2051,7 @@ Core implementation is complete for the educational demo. Remaining work is prim
 
 ## 15.1. Immediate repository housekeeping
 
-- Add the updated `HANDOFF.md` and `DEPLOYMENT_READINESS_REPORT.md` to Git in a documentation-only commit after review.
-- Do not commit `frontend.zip`; it is a stale archive and is not needed to build or deploy the frontend.
-- Confirm `git status` and review `git diff` before committing.
+- After reviewing the pre-submission cleanup, commit all approved cleanup changes together, including the deleted placeholders, code/configuration cleanup, updated documentation, and new `docs/repository_cleanup.md` and `documentation/technical_encyclopedia/` deliverables. Do not describe this as documentation-only because it also includes file deletions and configuration changes.
 
 ## 15.2. Optional local verification
 
@@ -2092,7 +2092,7 @@ Full hosting is not required by the coursework and was intentionally paused. If 
 15. Keep the LLM explanation-only: it cannot change model outputs or policy recommendations.
 16. Treat the business policy as an educational demonstration, not a validated lending policy.
 17. Do not describe the Cloudflare Pages frontend as a fully hosted application; the backend remains local.
-18. Do not commit stale build archives such as `frontend.zip`.
+18. Build from source; do not restore stale build archives such as `frontend.zip`.
 
 ---
 
@@ -2343,9 +2343,9 @@ Full hosting is optional for the coursework and was intentionally paused. Do not
 
 ## 20.5. Files to keep out of Git
 
-`frontend.zip` was identified as a stale frontend archive and is not required for source-based builds or deployment. Do not commit it. Raw datasets and trained model binaries remain excluded from normal Git tracking; ensure they are provisioned through the documented local/Drive workflow when running real-model inference.
+The stale `frontend.zip` frontend archive was removed during pre-submission cleanup and must not be recreated; source-based builds use `frontend/src/`, `package.json`, and `package-lock.json`. Raw datasets and trained model binaries remain excluded from normal Git tracking; ensure they are provisioned through the documented local/Drive workflow when running real-model inference.
 
-`DEPLOYMENT_READINESS_REPORT.md` is useful project documentation and should be committed with the updated handoff after reviewing its contents. It does not imply that deployment has been completed.
+`DEPLOYMENT_READINESS_REPORT.md` is useful project documentation and should be committed with the other reviewed cleanup changes. It does not imply that deployment has been completed.
 
 ## 20.6. Final project interpretation
 

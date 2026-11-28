@@ -36,7 +36,7 @@
 ## 2. Intended End-to-End Execution Flow
 
 ```text
-[Website UI (website/) or Batch Client]
+[React frontend or Batch Client]
    │  Input: applicant_data + optional transaction_history + optional user_prompt
    ▼
 [Coordinator Agent — LangGraph StateGraph (agents/coordinator/)]
@@ -66,4 +66,4 @@
 - Installing `langgraph` and the Gemini client package in `requirements.txt`.
 - Implementing a `GeminiLLMService(BaseLLMService)` adapter reading `GOOGLE_API_KEY` and `GEMINI_MODEL` from environment variables.
 - Implementing the LangGraph `StateGraph` inside `agents/coordinator/`.
-- Wiring Flask routes in `website/` to the Coordinator workflow.
+- Originally planned: wiring a Flask `website/` scaffold to the Coordinator; that empty scaffold was removed before submission. The implemented interface is FastAPI plus React.
