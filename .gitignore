@@ -33,3 +33,10 @@ models/decision_agent/*
 *.pt
 *.onnx
 *.bin
+
+# Frontend build and dependencies
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+

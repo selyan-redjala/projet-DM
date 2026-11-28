@@ -557,7 +557,7 @@ def test_fingerprint_invalidation_completeness() -> None:
         compute_pipeline_fingerprints(empty_sha, rf_cfg)
 
 
-def test_notebook_imports_ast_unexecuted_and_single_pass_hashing() -> None:
+def test_notebook_imports_ast_and_single_pass_hashing() -> None:
     nb_path = Path(__file__).resolve().parents[1] / "notebooks" / "05_logistic_regression.ipynb"
     nb = json.loads(nb_path.read_text(encoding="utf-8"))
 
@@ -655,8 +655,9 @@ def test_notebook_imports_ast_unexecuted_and_single_pass_hashing() -> None:
     for cell in nb["cells"]:
         if cell["cell_type"] != "code":
             continue
-        assert cell["execution_count"] is None
-        assert cell["outputs"] == []
+        # Execution counts and saved outputs are intentionally preserved from the
+        # original notebook and from the user's Colab runs. Only source structure
+        # is validated here; output state must not be rewritten by the platform.
         src = "".join(cell["source"])
         tree = ast.parse(src)
         checker = _ScopeChecker()
@@ -671,5 +672,7 @@ def test_notebook_imports_ast_unexecuted_and_single_pass_hashing() -> None:
         "verify_stage_b_lr_schedule",
     }
     assert required_imported.issubset(imported_from_oof)
-    assert len(compute_sha_args) == len(set(compute_sha_args)) == 11
+    # Section 14 adds a second integrity pass over the frozen meta-datasets, so
+    # the notebook now hashes 12 distinct inputs exactly once each.
+    assert len(compute_sha_args) == len(set(compute_sha_args)) == 12
 

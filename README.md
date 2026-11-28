@@ -1,68 +1,134 @@
-# Decentralized Credit Allocation & Creditworthiness Analysis
+# Octroi Décentralisé de Crédit & Analyse de Solvabilité
 
-Collaborative university Data Mining project evaluating borrower creditworthiness through a modular multi-agent architecture.
+**English:** Decentralized Credit Allocation & Creditworthiness Analysis
 
-## Project Status
+A university research platform that evaluates loan applications through four independent, already-trained models and a deterministic coordinator. The web interface exposes every intermediate probability, a transparent educational policy recommendation, and an optional grounded explanation layer.
 
-- **Completed:** Exploratory data analysis (`01`), transaction cleaning & split creation (`02`), standalone **GRU Transaction Agent** training/evaluation (`03`), and Python packaging of the **Transaction Agent** (`agents/transaction_agent/`).
-- **Prepared (Not Yet Implemented):** Folder structure and input/output specifications for **Application Agent**, **Profile Agent**, **Decision Agent**, and **Coordinator** (`agents/`).
-- **LLM Integration (Prepared, Provider Deferred):** Provider-agnostic interface (`src/common/llm_base.py`), Transaction Agent prompt scaffolding (`agents/transaction_agent/llm/` & `prompts/`), and architectural proposal (`docs/llm_architecture.md`).
+> **Important:** This is an educational research system, not a validated lending product. Model outputs and `approve` / `reject` / `manual_review` recommendations are not lending decisions. The training `TARGET` column is never used as an input or exposed by the API.
 
-## Project Structure
+## What is implemented
+
+| Component | Status | Core artifact |
+|---|---|---|
+| Application Agent | Implemented | `agents/application_agent/agent.py` |
+| Transaction Agent | Preserved, live inference | `models/transaction_agent/transaction_gru_best.keras` |
+| Profile Agent | Preserved, live inference | `models/profile_agent/profile_random_forest.joblib` |
+| Decision Agent | Preserved, live inference | `models/decision_agent/decision_agent_pipeline.joblib` |
+| Coordinator | Implemented, deterministic | `agents/coordinator/coordinator.py` |
+| Educational policy | Implemented, configurable | `agents/coordinator/policy.py` |
+| Ollama explanation layer | Optional | `src/common/ollama.py`, `src/common/explanation.py` |
+| FastAPI backend | Implemented | `backend/app.py` |
+| React/TypeScript frontend | Implemented | `frontend/` |
+
+No notebook was executed, no model was retrained, and no saved artifact was regenerated to build the platform.
+
+## Architecture
 
 ```text
-credit_risk_multi_agent/
-├── agents/
-│   ├── application_agent/      # Planned intake & validation agent (README only)
-│   ├── transaction_agent/      # Implemented GRU Transaction Agent + notebooks/03_rnn_transactions.ipynb
-│   ├── profile_agent/          # Planned Random Forest agent (README + notebooks/04_random_forest_profile.ipynb)
-│   ├── decision_agent/         # Planned Logistic Regression meta-agent (README + notebooks/05_logistic_regression.ipynb)
-│   └── coordinator/            # Planned LangGraph orchestration & website/LLM routing (README only)
-├── data/
-│   ├── raw/                    # Home Credit CSVs (gitignored)
-│   └── processed/              # credit_card_monthly.parquet (gitignored)
-├── models/
-│   ├── transaction_agent/      # Saved .keras, scaler, config, split IDs, evaluation JSON
-│   ├── profile_agent/          # Planned Random Forest artifacts
-│   └── decision_agent/         # Planned Logistic Regression artifacts
-├── notebooks/
-│   ├── 01_home_credit_exploration.ipynb
-│   ├── 02_data_cleaning.ipynb
-│   ├── evaluation/             # 07_model_evaluation.ipynb
-│   ├── experiments/            # 06_fraud_detection.ipynb
-│   └── integration/            # 08_multi_agent_testing.ipynb
-├── scripts/                    # Utility scripts (e.g., rebuild_monthly_dataset.py)
-├── website/                    # Planned Flask UI placeholders
-├── src/
-│   └── common/                 # Shared paths and provider-agnostic LLM interface
-├── tests/                      # Top-level test placeholders
-├── docs/                       # LLM architecture, data/leakage rules & project structure docs
-├── reports/                    # Figures and metrics placeholders
-├── HANDOFF.md                  # Team handoff notes
-├── requirements.txt
-└── .gitignore
+Website / API client
+        │
+        ▼
+FastAPI backend ── real applicant scenarios ── saved metrics
+        │
+        ▼
+Coordinator (deterministic Python)
+        │
+        ├─ Application Agent ─ validate and normalize
+        ├─ Profile Agent ───── Random Forest probability
+        ├─ Transaction Agent ─ GRU probability or explicit no_history
+        ├─ Decision Agent ──── Logistic Regression fusion
+        ├─ Educational policy ─ approve / manual_review / reject
+        └─ Explanation layer ─ optional Ollama, deterministic fallback
 ```
 
-## Setup
+The workflow is deliberately **not** LangGraph: it is a fixed sequence with one `no_history` branch, so plain Python is easier to audit and test. See [docs/orchestration_decision.md](docs/orchestration_decision.md).
 
-1. Create and activate a Python virtual environment (Python 3.11–3.13 recommended for TensorFlow compatibility):
-   ```powershell
-   python -m venv .venv313
-   .venv313\Scripts\activate
-   python -m pip install --upgrade pip
-   pip install -r requirements.txt
-   ```
-2. Place raw datasets from shared Google Drive into `data/raw/` and processed `credit_card_monthly.parquet` into `data/processed/`.
-3. Copy the trained Transaction Agent binaries from Google Drive (`/content/drive/MyDrive/credit_risk_project/models/final/transaction_agent/`) into `models/transaction_agent/`:
-   - `transaction_gru_best.keras` (missing locally — required for live GRU inference)
-   - `transaction_agent_final_evaluation.json` (missing locally — optional; metrics also documented in `agents/transaction_agent/config.py`)
+## Repository layout
 
-## Running Tests
+```text
+agents/
+  application_agent/   Intake validation
+  transaction_agent/   GRU agent and notebooks
+  profile_agent/       Random Forest agent and notebooks
+  decision_agent/      Logistic Regression agent, OOF pipeline, tests
+  coordinator/         Deterministic orchestration and policy
+backend/               FastAPI app, schemas, demo loader, metrics
+frontend/              React + TypeScript + Tailwind + Recharts UI
+src/common/            Paths, LLM contract, Ollama adapter, explanations
+docs/                  Architecture, API, policy, data rules, Ollama setup
+models/                Trained artifacts (large binaries are gitignored)
+data/                  Home Credit CSV/parquet files (gitignored)
+notebooks/             Original notebooks, unmodified by the platform
+tests/                 Cross-component tests
+```
 
-Run the Transaction Agent test suite from the project root:
+## Prerequisites
+
+- Python 3.13 with TensorFlow support for full end-to-end GRU inference. Use `.venv313`; other environments may lack TensorFlow.
+- Node.js 20+ and npm for the frontend.
+- Local datasets in `data/raw/` and `data/processed/credit_card_monthly.parquet`.
+- Local trained artifacts in `models/transaction_agent/`, `models/profile_agent/` and `models/decision_agent/`.
+
+Large data and model binaries are gitignored. A fresh clone must restore them from the project drive before live inference.
+
+## Quickstart
+
+### 1. Python environment
 
 ```powershell
-python -m pytest agents/transaction_agent/tests -v
+python -m venv .venv313
+.venv313\Scripts\activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
-See [agents/transaction_agent/README.md](agents/transaction_agent/README.md) for usage details and [docs/llm_architecture.md](docs/llm_architecture.md) for the proposed LLM integration options.
+Copy `.env.example` to `.env` if you want to configure Ollama or policy margins. The platform runs fully offline without it.
+
+### 2. Start the API
+
+```powershell
+.venv313\Scripts\python.exe -m uvicorn backend.app:app --reload --host 127.0.0.1 --port 8000
+```
+
+Interactive API docs: <http://127.0.0.1:8000/docs>
+
+### 3. Start the frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173>. The Vite dev server proxies `/api` to the FastAPI backend.
+
+## Test commands
+
+```powershell
+# Python suite
+.venv313\Scripts\python.exe -m pytest -q
+
+# Frontend unit tests and production build
+cd frontend
+npm run test
+npm run build
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [API reference](docs/api.md)
+- [Business policy](docs/business_policy.md)
+- [Ollama setup](docs/ollama_setup.md)
+- [Demo scenarios](docs/demo_scenarios.md)
+- [Orchestration decision](docs/orchestration_decision.md)
+- [Data and leakage rules](docs/data_and_leakage_rules.md)
+- [Complete handoff](HANDOFF.md)
+
+## Key invariants
+
+1. The three trained models keep their original preprocessing, feature order and thresholds.
+2. `TARGET`, `SK_ID_CURR` and transaction status are never Decision Agent features.
+3. `no_history` is never converted into a zero-risk score.
+4. LLM output cannot change a probability, threshold, class or recommendation.
+5. If a provider or model is unavailable, the system reports that state explicitly and routes to manual review rather than inventing a result.

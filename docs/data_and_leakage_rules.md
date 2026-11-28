@@ -1,3 +1,8 @@
+> **Status note.** The "planned" labels below reflect the original design
+> document. The Profile and Decision Agents are now implemented against these
+> same split and preprocessing rules; see [architecture.md](architecture.md)
+> and [demo_scenarios.md](demo_scenarios.md) for the integrated platform.
+
 # Shared Data Definitions, Preprocessing Ownership & Leakage-Prevention Rules
 
 ## 1. Shared Identifiers & Target Definition
