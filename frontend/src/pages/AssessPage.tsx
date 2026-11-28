@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowRight, Braces, Copy, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -166,6 +169,85 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
         dpd: asNumber(record.SK_DPD),
       })),
     [history],
+  );
+
+  // Readouts are drawn from the current editor values and saved schema metadata.
+  // The p05–p95 marker is a training reference, not a model contribution or score.
+  const applicantSummary = useMemo(() => {
+    const features = catalog?.profile.features ?? [];
+    const names = [
+      "SK_ID_CURR",
+      "AMT_INCOME_TOTAL",
+      "AMT_CREDIT",
+      "AMT_ANNUITY",
+      "AMT_GOODS_PRICE",
+      "CNT_CHILDREN",
+      "DAYS_EMPLOYED",
+      "EXT_SOURCE_1",
+      "EXT_SOURCE_2",
+      "EXT_SOURCE_3",
+      "CODE_GENDER",
+      "NAME_CONTRACT_TYPE",
+    ];
+    const fields = names.map((name) => {
+      const feature = features.find((item) => item.name === name);
+      const raw = application[name];
+      const numeric = asNumber(raw);
+      const hasBand =
+        feature !== undefined &&
+        typeof feature.p05 === "number" &&
+        typeof feature.p95 === "number" &&
+        feature.p95 > feature.p05;
+      const position =
+        numeric !== null && hasBand && feature
+          ? Math.min(1, Math.max(0, (numeric - (feature.p05 as number)) / ((feature.p95 as number) - (feature.p05 as number))))
+          : null;
+      return {
+        name,
+        value:
+          raw === undefined || raw === null || raw === ""
+            ? "—"
+            : numeric !== null
+              ? formatNumber(numeric, Math.abs(numeric) >= 100 ? 0 : 2)
+              : String(raw),
+        band: hasBand && feature ? `${formatNumber(feature.p05 as number, 0)} – ${formatNumber(feature.p95 as number, 0)}` : null,
+        position,
+      };
+    });
+    const missing = features.filter(
+      (feature) =>
+        application[feature.name] === undefined ||
+        application[feature.name] === null ||
+        application[feature.name] === "",
+    ).length;
+    return {
+      fields,
+      missing,
+      total: features.length || catalog?.profile.input_count || 121,
+    };
+  }, [application, catalog]);
+
+  const transactionSignals = useMemo(
+    () =>
+      (history ?? []).map((record, index) => {
+        const names = catalog?.transaction.features.map((feature) => feature.name) ?? [];
+        const missing = names.length
+          ? names.filter(
+              (name) => record[name] === null || record[name] === undefined || record[name] === "",
+            ).length
+          : Object.values(record).filter((value) => value === null || value === undefined || value === "").length;
+        return {
+          month: asNumber(record.MONTHS_BALANCE) ?? index - (history?.length ?? 0),
+          balance: asNumber(record.AMT_BALANCE),
+          limit: asNumber(record.AMT_CREDIT_LIMIT_ACTUAL),
+          payment: asNumber(record.AMT_PAYMENT_TOTAL_CURRENT) ?? asNumber(record.AMT_PAYMENT_CURRENT),
+          drawings: asNumber(record.AMT_DRAWINGS_CURRENT),
+          dpd: asNumber(record.SK_DPD),
+          dpdDef: asNumber(record.SK_DPD_DEF),
+          missing,
+        };
+      }),
+    [history, catalog],
   );
 
   async function loadScenario(id: string) {
@@ -365,6 +447,20 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
     dpd: row.dpd,
   }));
 
+  const executionWarnings = result
+    ? [
+        ...result.warnings,
+        ...(
+          [
+            ["Intake validation", result.application_validation],
+            ["Profile Agent", result.profile_assessment],
+            ["Transaction Agent", result.transaction_assessment],
+            ["Decision Agent", result.final_decision],
+          ] as Array<[string, { warnings?: string[] }]>
+        ).flatMap(([name, stage]) => (stage.warnings ?? []).map((warning) => `${name}: ${warning}`)),
+      ]
+    : [];
+
   return (
     <div>
       <PageIntro
@@ -460,6 +556,52 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
             </div>
 
             <div className="min-w-0 space-y-5">
+              <Panel
+                eyebrow="Applicant readout"
+                title="Current applicant, from real input values"
+                action={<span className="tag tag-accent">{filledCount}/{applicantSummary.total} fields set</span>}
+              >
+                <div className="grid gap-x-7 gap-y-4 sm:grid-cols-2">
+                  {applicantSummary.fields.map((field) => (
+                    <div key={field.name} className="min-w-0">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="label truncate">{field.name}</p>
+                        <p className="mono text-[0.85rem] font-semibold">{field.value}</p>
+                      </div>
+                      {field.band && (
+                        <>
+                          <div className="relative mt-2 h-1.5 rounded-full bg-[var(--surface-3)]">
+                            {field.position !== null && (
+                              <span
+                                className="absolute top-0 size-1.5 rounded-full bg-[var(--accent)]"
+                                style={{ left: `${Math.round(field.position * 100)}%` }}
+                                aria-hidden
+                              />
+                            )}
+                          </div>
+                          <p className="faint mt-1.5 text-[0.78rem]">training p05–p95 · {field.band}</p>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-4">
+                  <span className="tag">
+                    {applicantSummary.total - applicantSummary.missing} / {applicantSummary.total} fields populated
+                  </span>
+                  <span className="muted text-[0.78rem]">
+                    {syntheticMetadata
+                      ? `Generated from ${String(syntheticMetadata.source ?? "training metadata")} · seed ${String(syntheticMetadata.seed ?? "—")} · bias ${String(syntheticMetadata.risk_bias ?? 0)}`
+                      : "Values shown are the current editor contents."}
+                  </span>
+                </div>
+                <p className="faint mt-2.5 text-[0.78rem] leading-relaxed">
+                  {syntheticMetadata
+                    ? String(syntheticMetadata.note ?? "")
+                    : "Training reference bands are saved distribution metadata, not model contributions."}
+                </p>
+              </Panel>
+
               {inputMode === "studio" ? (
                 <Panel
                   eyebrow="121 exact model inputs"
@@ -691,28 +833,114 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
               </Panel>
 
               <div className="space-y-6">
-                <Panel eyebrow="Raw trend" title="Selected monthly series">
-                  {chartData.length === 0 ? (
-                    <p className="muted text-xs">No records to chart.</p>
+                <Panel
+                  eyebrow="Monthly signal atlas"
+                  title="Four views of the attached sequence"
+                  action={<span className="tag">{transactionSignals.length} months · {catalog?.transaction.feature_count ?? 26} features</span>}
+                >
+                  {transactionSignals.length === 0 ? (
+                    <EmptyState title="No records to chart">Generate a history or load a preserved applicant with history.</EmptyState>
                   ) : (
                     <>
-                      <select className="input mb-4" value={chartMetric} onChange={(event) => setChartMetric(event.target.value)}>
-                        <option value="AMT_BALANCE">AMT_BALANCE</option>
-                        <option value="AMT_PAYMENT_TOTAL_CURRENT">AMT_PAYMENT_TOTAL_CURRENT</option>
-                        <option value="AMT_DRAWINGS_CURRENT">AMT_DRAWINGS_CURRENT</option>
-                        <option value="SK_DPD">SK_DPD</option>
-                      </select>
-                      <div className="h-64">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
-                            <CartesianGrid stroke="var(--line)" vertical={false} />
-                            <XAxis dataKey="month" />
-                            <YAxis />
-                            <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
-                            <Line type="monotone" dataKey={chartMetric} stroke="var(--accent)" dot={false} strokeWidth={1.5} />
-                          </LineChart>
-                        </ResponsiveContainer>
+                      <p className="muted mb-5 leading-relaxed">
+                        Values are plotted directly from the attached monthly records. Delinquency uses the saved
+                        SK_DPD fields; missingness counts empty cells across the exact 26-feature schema. No
+                        imputation is applied in these views.
+                      </p>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="chart-frame">
+                          <p className="label">Balance and credit limit</p>
+                          <div className="h-44">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <LineChart data={transactionSignals} margin={{ top: 8, right: 8, bottom: 0, left: -14 }}>
+                                <CartesianGrid stroke="var(--line)" vertical={false} />
+                                <XAxis dataKey="month" />
+                                <YAxis tickFormatter={(value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(value))} />
+                                <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                                <Legend />
+                                <Line type="monotone" dataKey="balance" name="AMT_BALANCE" stroke="var(--accent)" dot={false} strokeWidth={2} />
+                                <Line type="monotone" dataKey="limit" name="AMT_CREDIT_LIMIT_ACTUAL" stroke="var(--accent-blue)" dot={false} strokeWidth={1.5} />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                          <p className="chart-caption">Raw currency units per month.</p>
+                        </div>
+
+                        <div className="chart-frame">
+                          <p className="label">Payments and drawings</p>
+                          <div className="h-44">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={transactionSignals} margin={{ top: 8, right: 8, bottom: 0, left: -14 }}>
+                                <CartesianGrid stroke="var(--line)" vertical={false} />
+                                <XAxis dataKey="month" />
+                                <YAxis tickFormatter={(value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(value))} />
+                                <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                                <Legend />
+                                <Bar dataKey="payment" name="AMT_PAYMENT_TOTAL_CURRENT" fill="var(--accent)" radius={[3, 3, 0, 0]} />
+                                <Bar dataKey="drawings" name="AMT_DRAWINGS_CURRENT" fill="var(--accent-blue)" radius={[3, 3, 0, 0]} />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                          <p className="chart-caption">Monthly cash movement, raw units.</p>
+                        </div>
+
+                        <div className="chart-frame">
+                          <p className="label">Delinquency days</p>
+                          <div className="h-44">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={transactionSignals} margin={{ top: 8, right: 8, bottom: 0, left: -14 }}>
+                                <CartesianGrid stroke="var(--line)" vertical={false} />
+                                <XAxis dataKey="month" />
+                                <YAxis allowDecimals={false} />
+                                <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                                <Legend />
+                                <Bar dataKey="dpd" name="SK_DPD" fill="var(--warning)" radius={[3, 3, 0, 0]} />
+                                <Bar dataKey="dpdDef" name="SK_DPD_DEF" fill="var(--negative)" radius={[3, 3, 0, 0]} />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                          <p className="chart-caption">Days past due as recorded in the sequence.</p>
+                        </div>
+
+                        <div className="chart-frame">
+                          <p className="label">Missing cells per month</p>
+                          <div className="h-44">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={transactionSignals} margin={{ top: 8, right: 8, bottom: 0, left: -14 }}>
+                                <CartesianGrid stroke="var(--line)" vertical={false} />
+                                <XAxis dataKey="month" />
+                                <YAxis allowDecimals={false} />
+                                <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                                <Bar dataKey="missing" name="empty fields" fill="var(--accent-blue)" radius={[3, 3, 0, 0]} />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                          <p className="chart-caption">Count of unset fields before fitted imputation.</p>
+                        </div>
                       </div>
+
+                      <details className="trace-row mt-5">
+                        <summary>Focus one exact feature series</summary>
+                        <div className="trace-body">
+                          <select className="input mb-4 w-auto" value={chartMetric} onChange={(event) => setChartMetric(event.target.value)}>
+                            <option value="AMT_BALANCE">AMT_BALANCE</option>
+                            <option value="AMT_PAYMENT_TOTAL_CURRENT">AMT_PAYMENT_TOTAL_CURRENT</option>
+                            <option value="AMT_DRAWINGS_CURRENT">AMT_DRAWINGS_CURRENT</option>
+                            <option value="SK_DPD">SK_DPD</option>
+                          </select>
+                          <div className="h-56">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+                                <CartesianGrid stroke="var(--line)" vertical={false} />
+                                <XAxis dataKey="month" />
+                                <YAxis />
+                                <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                                <Line type="monotone" dataKey={chartMetric} stroke="var(--accent)" dot={false} strokeWidth={2} />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      </details>
                     </>
                   )}
                 </Panel>
@@ -775,6 +1003,66 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
               </>
             ) : (
               <>
+                <Panel eyebrow="Execution chain" title="Three stages, three distinct outputs" action={<span className="tag">returned by the coordinator</span>}>
+                  <div className="grid gap-4 lg:grid-cols-3">
+                    {[
+                      { name: "01 · Profile Random Forest", data: result.profile_assessment, note: "Profile agent output" },
+                      { name: "02 · Transaction GRU", data: result.transaction_assessment, note: "Transaction agent output" },
+                      { name: "03 · Decision Logistic Regression", data: result.final_decision, note: "Final model output" },
+                    ].map((stage, index) => {
+                      const noHistory =
+                        index === 1 &&
+                        (stage.data.status === "no_history" ||
+                          stage.data.has_history === false ||
+                          stage.data.has_transaction_history === false);
+                      return (
+                        <div key={stage.name} className="chain-step" data-emphasis={index === 2}>
+                          <p className="eyebrow">{stage.name}</p>
+                          <p className="mt-2.5 text-xl font-semibold tracking-tight">
+                            {noHistory ? "No history" : formatPercent(stage.data.default_probability, 4)}
+                          </p>
+                          {noHistory ? (
+                            <p className="muted mt-2.5 text-[0.8rem] leading-relaxed">
+                              Documented no-history branch; no GRU probability was produced.
+                            </p>
+                          ) : (
+                            <div className="mt-4">
+                              <ProbabilityBar value={stage.data.default_probability} threshold={stage.data.threshold} />
+                            </div>
+                          )}
+                          <div className="mt-4 flex flex-wrap gap-2">
+                            <span className="tag">{stage.data.status ?? "—"}</span>
+                            {typeof stage.data.threshold === "number" && (
+                              <span className="tag">τ {formatNumber(stage.data.threshold, 6)}</span>
+                            )}
+                            {stage.data.risk_label && <span className="tag">{stage.data.risk_label}</span>}
+                          </div>
+                          <p className="faint mt-3 text-[0.78rem]">{stage.note}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="muted mt-5 text-[0.82rem] leading-relaxed">
+                    The Decision LR consumes the two agent probabilities and the history flag
+                    {catalog?.decision.feature_order?.length
+                      ? ` (${catalog.decision.feature_order.join(", ")})`
+                      : ""}
+                    . This panel reports returned outputs; it does not recompute scores or infer feature
+                    contributions.
+                  </p>
+                  <div className="mt-5 grid gap-4 border-t border-[var(--line)] pt-5 sm:grid-cols-3">
+                    <KeyValue label="Intake status" value={result.application_validation.status} mono={false} />
+                    <KeyValue
+                      label="Profile fields validated"
+                      value={Object.keys(
+                        (result.application_validation as { validated_profile_features?: JsonRecord })
+                          .validated_profile_features ?? {},
+                      ).length}
+                    />
+                    <KeyValue label="History months" value={result.transaction_assessment.sequence_length ?? "0 / no history"} />
+                  </div>
+                </Panel>
+
                 <Panel eyebrow={`status · ${result.evaluation_status}`} title="Four outputs that must not be confused">
                   <div className="grid gap-4 md:grid-cols-4">
                     <KeyValue label="Model probability" value={formatPercent(result.final_decision.default_probability)} />
@@ -782,9 +1070,13 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
                     <KeyValue label="Threshold classification" value={result.final_decision.risk_label ?? result.final_decision.predicted_class ?? "—"} mono={false} />
                     <KeyValue label="Educational policy" value={recommendationLabel(result.business_recommendation.recommendation)} mono={false} />
                   </div>
-                  <div className={`mt-6 inline-flex border px-3 py-1 text-xs ${toneClasses(recommendationTone(result.business_recommendation.recommendation))}`}>
+                  <div className={`mt-6 inline-flex rounded-lg border px-3 py-1.5 text-[0.8rem] ${toneClasses(recommendationTone(result.business_recommendation.recommendation))}`}>
                     {result.business_recommendation.reason}
                   </div>
+                  <p className="muted mt-4 text-[0.8rem] leading-relaxed">
+                    Threshold classification comes from the frozen Decision LR operating point. The policy
+                    recommendation is a separate, configurable educational layer and is never a lending decision.
+                  </p>
                 </Panel>
 
                 <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
@@ -796,11 +1088,11 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
                         { name: "Transaction Agent", data: result.transaction_assessment },
                         { name: "Decision Agent", data: result.final_decision },
                       ].map((stage) => (
-                        <details key={stage.name} className="border border-[var(--line)]" open={stage.name === "Decision Agent"}>
-                          <summary className="cursor-pointer p-4 text-sm">{stage.name}</summary>
-                          <div className="border-t border-[var(--line)] p-4">
+                        <details key={stage.name} className="trace-row" open={stage.name === "Decision Agent"}>
+                          <summary>{stage.name}</summary>
+                          <div className="trace-body">
                             <ProbabilityBar value={stage.data.default_probability} threshold={stage.data.threshold} label="Probability and threshold" />
-                            <pre className="mono mt-4 overflow-x-auto text-[10px] leading-relaxed text-[var(--muted)]">
+                            <pre className="mono mt-4 overflow-x-auto text-[0.78rem] leading-relaxed text-[var(--muted)]">
                               {JSON.stringify(stage.data, null, 2)}
                             </pre>
                           </div>
@@ -819,11 +1111,11 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
                           </div>
                         ))}
                       </div>
-                      {result.warnings.length === 0 ? (
-                        <p className="muted mt-4 text-xs">No warnings from this execution.</p>
+                      {executionWarnings.length === 0 ? (
+                        <p className="muted mt-4 text-[0.82rem]">No warnings from this execution.</p>
                       ) : (
                         <ul className="mt-4 space-y-2">
-                          {result.warnings.map((warning, index) => (
+                          {executionWarnings.map((warning, index) => (
                             <li key={index} className="soft-note">{warning}</li>
                           ))}
                         </ul>
@@ -839,12 +1131,30 @@ export default function AssessPage({ scenarios, catalog, onAssessment, onNavigat
                   </div>
                 </div>
 
-                <Panel eyebrow="Frozen snapshot" title="Exact response used for explanation">
-                  <details>
-                    <summary className="cursor-pointer text-sm">Show raw assessment JSON</summary>
-                    <pre className="mono scroll-region mt-4 overflow-auto bg-[var(--surface-2)] p-4 text-[10px] leading-relaxed">
-                      {JSON.stringify(result, null, 2)}
-                    </pre>
+                <Panel eyebrow="Frozen snapshot" title="Technical record and raw response">
+                  <details className="trace-row">
+                    <summary>Technical notes</summary>
+                    <div className="trace-body space-y-3 text-[0.82rem] leading-relaxed">
+                      <p className="muted">
+                        Thresholds were selected on validation data and frozen before test evaluation. This view
+                        reports the returned scores, statuses and policy output exactly as the backend produced them.
+                      </p>
+                      <p className="muted">
+                        No feature contributions, causal explanations or independent model evidence are inferred
+                        here. Raw stage inputs and outputs are available in the execution trace above.
+                      </p>
+                      {catalog?.decision.threshold_rule && (
+                        <p className="muted">Selection rule: {catalog.decision.threshold_rule}</p>
+                      )}
+                    </div>
+                  </details>
+                  <details className="trace-row mt-4">
+                    <summary>Show raw assessment JSON</summary>
+                    <div className="trace-body">
+                      <pre className="mono scroll-region overflow-auto rounded-lg bg-[var(--surface-2)] p-4 text-[0.78rem] leading-relaxed">
+                        {JSON.stringify(result, null, 2)}
+                      </pre>
+                    </div>
                   </details>
                 </Panel>
               </>

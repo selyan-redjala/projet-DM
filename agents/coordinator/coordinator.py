@@ -51,7 +51,9 @@ class Coordinator:
         if not isinstance(request, Mapping):
             raise ValueError("Evaluation request must be a mapping.")
 
-        applicant_data = request.get("applicant_data", request.get("application"))
+        applicant_data = request.get("applicant_data")
+        if applicant_data is None:
+            applicant_data = request.get("application")
         if applicant_data is None:
             raise ValueError("Request must contain 'applicant_data' or 'application'.")
 

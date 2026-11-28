@@ -91,6 +91,30 @@ export default function AssistantPage({ assessments, config, onNavigate }: Assis
               </button>
             </Panel>
 
+            <Panel eyebrow="Central service" title="One explanation architecture">
+              <div className="space-y-3 text-[0.82rem] leading-relaxed">
+                <p className="muted">
+                  A single shared explanation service and prompt template are used across the platform. Its provider
+                  is currently{" "}
+                  <strong className="text-[var(--ink)]">
+                    {config?.explanation.configured ? config.explanation.provider ?? "configured" : "not configured"}
+                  </strong>
+                  .
+                </p>
+                <p className="muted">
+                  It receives only frozen stage statuses, probabilities, thresholds, class and policy output. Responses
+                  are validated as JSON; the recommendation is copied from the frozen policy result.
+                </p>
+                <p className="muted">
+                  It cannot change a probability, classification, threshold or recommendation; make a lending
+                  decision; or access the training label, raw datasets or private artifacts.
+                </p>
+                {!config?.explanation.configured && (
+                  <StateNote kind="info">Deterministic fallback is active. No live language model is running.</StateNote>
+                )}
+              </div>
+            </Panel>
+
             <Panel eyebrow="Question" title="Ask within the snapshot">
               <div className="flex flex-wrap gap-2">
                 {QUESTIONS.map((item) => (

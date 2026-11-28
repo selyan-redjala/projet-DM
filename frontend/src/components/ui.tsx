@@ -18,12 +18,12 @@ export function Panel({
   quiet?: boolean;
 }) {
   return (
-    <section className={`${quiet ? "panel-quiet" : "panel"} p-5 sm:p-6 ${className}`}>
+    <section className={`${quiet ? "panel-quiet" : "panel"} ${className}`}>
       {(eyebrow || title || action) && (
-        <header className="mb-5 flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-4">
-          <div>
+        <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
+          <div className="min-w-0">
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-            {title && <h2 className="subtle-title mt-2">{title}</h2>}
+            {title && <h2 className="subtle-title mt-2.5">{title}</h2>}
           </div>
           {action}
         </header>
@@ -81,11 +81,11 @@ export function StateNote({
           ? "var(--accent)"
           : "var(--muted)";
   return (
-    <div className="flex gap-3 border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm">
+    <div className="flex gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm">
       <Icon className="mt-0.5 size-4 shrink-0 animate-none" style={{ color: tone }} />
       <div className="min-w-0">
-        {title && <p className="font-medium">{title}</p>}
-        <div className="muted mt-1 text-xs leading-relaxed">{children}</div>
+        {title && <p className="font-semibold">{title}</p>}
+        <div className="muted mt-1 leading-relaxed">{children}</div>
       </div>
     </div>
   );
@@ -119,9 +119,9 @@ export function KeyValue({
   mono?: boolean;
 }) {
   return (
-    <div className="min-w-0 border-l border-[var(--line)] pl-3">
+    <div className="min-w-0 border-l-2 border-[var(--accent)] pl-3.5">
       <p className="label">{label}</p>
-      <p className={`mt-1 break-words text-sm ${mono ? "mono" : ""}`}>{value ?? "—"}</p>
+      <p className={`mt-1.5 break-words text-[0.92rem] font-medium ${mono ? "mono" : ""}`}>{value ?? "—"}</p>
     </div>
   );
 }
@@ -146,12 +146,12 @@ export function MetricTile({
           ? "var(--warning)"
           : "var(--ink)";
   return (
-    <div className="panel-quiet p-4">
+    <div className="panel-quiet p-5">
       <p className="eyebrow">{label}</p>
-      <p className="number-strip mt-3 text-2xl" style={{ color }}>
+      <p className="metric-value mt-3" style={{ color }}>
         {value}
       </p>
-      {detail && <p className="muted mt-2 text-[11px] leading-relaxed">{detail}</p>}
+      {detail && <p className="muted mt-2.5 leading-relaxed">{detail}</p>}
     </div>
   );
 }
@@ -235,17 +235,17 @@ export function ProbabilityBar({
   return (
     <div>
       {label && <p className="label">{label}</p>}
-      <div className="relative h-2 w-full bg-[var(--surface-3)]">
-        {pct !== null && <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />}
+      <div className="metric-track w-full">
+        {pct !== null && <div className="metric-fill" style={{ width: `${pct}%` }} />}
         {thresholdPct !== null && (
           <span
-            className="absolute top-[-4px] h-4 w-px bg-[var(--ink)]"
+            className="metric-threshold"
             style={{ left: `${Math.min(100, Math.max(0, thresholdPct))}%` }}
             aria-hidden
           />
         )}
       </div>
-      <div className="mt-2 flex justify-between font-mono text-[10px] text-[var(--muted)]">
+      <div className="mt-2.5 flex justify-between font-mono text-[0.78rem] text-[var(--muted)]">
         <span>0.000</span>
         <span>{pct === null ? "unavailable" : formatNumber(value, 6)}</span>
         <span>1.000</span>
@@ -256,10 +256,10 @@ export function ProbabilityBar({
 
 export function EmptyState({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="panel grid min-h-[280px] place-items-center p-8 text-center">
+    <div className="panel grid min-h-[280px] place-items-center text-center">
       <div className="max-w-md">
-        <p className="subtle-title">{title}</p>
-        <p className="muted mt-3 text-sm leading-relaxed">{children}</p>
+        <p className="text-lg font-semibold">{title}</p>
+        <p className="muted mt-3 leading-relaxed">{children}</p>
       </div>
     </div>
   );
@@ -277,11 +277,11 @@ export function PageIntro({
   aside?: ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-6 border-b border-[var(--line)] pb-7">
+    <div className="mb-9 flex flex-wrap items-end justify-between gap-6 border-b border-[var(--line)] pb-8">
       <div className="max-w-3xl">
         <p className="eyebrow">Workspace {index}</p>
-        <h1 className="section-title mt-3">{title}</h1>
-        <p className="muted mt-3 text-sm leading-relaxed">{description}</p>
+        <h1 className="workspace-title mt-4">{title}</h1>
+        <p className="workspace-lead mt-4">{description}</p>
       </div>
       {aside}
     </div>

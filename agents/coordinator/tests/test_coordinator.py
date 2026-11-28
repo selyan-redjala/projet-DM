@@ -158,6 +158,21 @@ def test_full_pipeline_maps_transaction_probability_to_decision_agent() -> None:
     assert result["business_recommendation"]["recommendation"] == "approve"
 
 
+def test_application_alias_is_used_when_applicant_data_is_none() -> None:
+    coordinator, _, _, decision = _coordinator()
+
+    result = coordinator.evaluate(
+        {
+            "applicant_id": 100021,
+            "applicant_data": None,
+            "application": {"AMT_CREDIT": 1000},
+        }
+    )
+
+    assert result["evaluation_status"] == "completed"
+    assert decision.calls[0]["profile_default_probability"] == 0.18
+
+
 def test_no_history_passes_none_to_decision_agent() -> None:
     coordinator, _, _, decision = _coordinator(
         transaction_probability=None, has_history=False

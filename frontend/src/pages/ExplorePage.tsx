@@ -3,6 +3,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ReferenceLine,
@@ -42,7 +43,7 @@ export default function ExplorePage({ catalog }: { catalog: CatalogResponse | nu
   const importance = [...catalog.feature_importance]
     .sort((a, b) => b[importanceMetric] - a[importanceMetric])
     .slice(0, importanceCount)
-    .map((row) => ({ ...row, shortName: row.feature.replace(/^num__|^cat__/, "") }));
+    .map((row) => ({ ...row, shortName: row.feature.replace(/^num__|^cat__/, "").slice(0, 24) }));
 
   const thresholdCurve = catalog.threshold_curve.map((point) => ({
     threshold: point.threshold,
@@ -239,16 +240,32 @@ export default function ExplorePage({ catalog }: { catalog: CatalogResponse | nu
                   Values are read from the original importance CSV. Names are transformed model features, not raw
                   applicant columns. Permutation importance may be negative.
                 </p>
-                <div className="h-[520px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={importance} layout="vertical" margin={{ top: 4, right: 24, bottom: 4, left: 160 }}>
-                      <CartesianGrid stroke="var(--line)" horizontal={false} />
-                      <XAxis type="number" />
-                      <YAxis type="category" dataKey="shortName" width={155} />
-                      <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)" }} />
-                      <Bar dataKey={importanceMetric} fill="var(--accent)" />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <div className="chart-frame">
+                  <div className="h-[520px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={importance} layout="vertical" margin={{ top: 4, right: 24, bottom: 8, left: 4 }}>
+                        <CartesianGrid stroke="var(--line)" horizontal={false} />
+                        <XAxis
+                          type="number"
+                          label={{
+                            value: importanceMetric === "mdi_importance" ? "Mean decrease in impurity" : "Permutation importance (mean)",
+                            position: "insideBottom",
+                            offset: -4,
+                            style: { fill: "var(--muted)", fontSize: 11 },
+                          }}
+                        />
+                        <YAxis type="category" dataKey="shortName" width={132} />
+                        <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                        <Bar
+                          dataKey={importanceMetric}
+                          name={importanceMetric === "mdi_importance" ? "MDI" : "Permutation mean"}
+                          fill="var(--accent)"
+                          radius={[0, 4, 4, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <p className="chart-caption">Horizontal scale is the selected saved importance statistic. Negative permutation values are retained.</p>
                 </div>
                 <div className="mt-5 overflow-x-auto border border-[var(--line)]">
                   <table className="data-table">
@@ -291,19 +308,36 @@ export default function ExplorePage({ catalog }: { catalog: CatalogResponse | nu
                   threshold selected before test evaluation. This is a saved curve, not one reconstructed from
                   headline metrics.
                 </p>
-                <div className="h-[460px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={thresholdCurve} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
-                      <CartesianGrid stroke="var(--line)" />
-                      <XAxis dataKey="threshold" domain={["dataMin", "dataMax"]} tickFormatter={(value: number) => value.toFixed(2)} />
-                      <YAxis domain={[0, 1]} />
-                      <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)" }} />
-                      {catalog.decision.threshold !== null && (
-                        <ReferenceLine x={catalog.decision.threshold} stroke="var(--accent)" strokeDasharray="4 3" />
-                      )}
-                      <Line type="monotone" dataKey={curveMetric} stroke="var(--ink)" dot={false} strokeWidth={1.4} />
-                    </LineChart>
-                  </ResponsiveContainer>
+                <div className="chart-frame">
+                  <div className="h-[460px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={thresholdCurve} margin={{ top: 8, right: 24, bottom: 16, left: 4 }}>
+                        <CartesianGrid stroke="var(--line)" />
+                        <XAxis
+                          dataKey="threshold"
+                          domain={["dataMin", "dataMax"]}
+                          tickFormatter={(value: number) => value.toFixed(2)}
+                          label={{ value: "Decision threshold", position: "insideBottom", offset: -8, style: { fill: "var(--muted)", fontSize: 11 } }}
+                        />
+                        <YAxis
+                          domain={[0, 1]}
+                          label={{ value: curveMetric === "f1_score" ? "F1" : curveMetric, angle: -90, position: "insideLeft", style: { fill: "var(--muted)", fontSize: 11 } }}
+                        />
+                        <Tooltip contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }} />
+                        <Legend />
+                        {catalog.decision.threshold !== null && (
+                          <ReferenceLine
+                            x={catalog.decision.threshold}
+                            stroke="var(--accent)"
+                            strokeDasharray="5 4"
+                            label={{ value: "frozen τ", fill: "var(--accent)", fontSize: 11, position: "top" }}
+                          />
+                        )}
+                        <Line type="monotone" dataKey={curveMetric} name={curveMetric} stroke="var(--accent)" dot={false} strokeWidth={2} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <p className="chart-caption">Saved validation points only. The dashed rule marks the frozen operating point.</p>
                 </div>
                 <div className="mt-6 grid gap-4 sm:grid-cols-3">
                   <div><p className="label">Frozen threshold</p><p className="mono text-sm">{formatNumber(catalog.decision.threshold, 6)}</p></div>

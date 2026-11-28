@@ -6,6 +6,7 @@ import {
   MessagesSquare,
   ScanLine,
   SlidersHorizontal,
+  Scan,
 } from "lucide-react";
 import type { AppPreferences, HealthResponse, RuntimeConfig, WorkspaceKey } from "../types";
 
@@ -65,16 +66,19 @@ export default function Layout({
         type="button"
         onClick={() => onNavigate(item.key)}
         aria-current={active ? "page" : undefined}
-        className={`group flex w-full shrink-0 items-center gap-3 border-l-2 px-4 py-3 text-left transition ${
+        data-active={active}
+        className={`rail-link group flex w-full shrink-0 items-center gap-3 text-left transition ${
           active
-            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]"
-            : "border-transparent text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
+            ? "bg-[var(--accent-soft)] text-[var(--ink)]"
+            : "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
         }`}
       >
-        <Icon className={`size-4 ${active ? "text-[var(--accent)]" : ""}`} />
-        <span className="min-w-0">
-          <span className="block truncate text-[13px]">{item.label}</span>
-          <span className="mono block text-[9px] tracking-[0.14em] text-[var(--faint)]">
+        <span className="rail-icon">
+          <Icon className={`size-4 ${active ? "text-[var(--accent)]" : ""}`} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[0.88rem] font-semibold">{item.label}</span>
+          <span className="mono block text-[0.75rem] tracking-[0.12em] text-[var(--faint)]">
             {item.index}
           </span>
         </span>
@@ -91,23 +95,23 @@ export default function Layout({
         Skip to content
       </a>
 
-      <aside className="border-b border-[var(--line)] bg-[var(--surface)] lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-72 lg:flex-col lg:border-b-0 lg:border-r">
+      <aside className="instrument-rail border-b border-[var(--line)] lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-[268px] lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-6 py-6">
           <div className="flex items-center gap-3">
-            <div className="grid size-9 place-items-center border border-[var(--accent)] font-serif text-lg text-[var(--accent)]">
-              <span aria-hidden>∑</span>
+            <div className="rail-mark" aria-hidden>
+              CI
             </div>
-            <div>
-              <p className="font-serif text-base leading-tight">Credit Intelligence</p>
-              <p className="mono mt-1 text-[9px] uppercase tracking-[0.18em] text-[var(--faint)]">
-                Research platform
+            <div className="min-w-0">
+              <p className="rail-brand truncate">Credit Intelligence</p>
+              <p className="mono mt-1 text-[0.75rem] uppercase tracking-[0.16em] text-[var(--faint)]">
+                Scientific platform
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onCycleTheme}
-            className="btn btn-quiet hidden px-2 py-1 text-[10px] uppercase tracking-widest lg:inline-flex"
+            className="btn btn-quiet hidden px-2.5 py-1.5 text-[0.78rem] lg:inline-flex"
             aria-label={`Theme: ${preferences.theme}. Click to change.`}
           >
             {preferences.theme}
@@ -116,7 +120,7 @@ export default function Layout({
 
         <nav
           aria-label="Primary workspaces"
-          className="flex gap-1 overflow-x-auto px-3 py-3 lg:mt-2 lg:flex-col lg:overflow-visible lg:px-0"
+          className="flex gap-1 overflow-x-auto px-3 py-3 lg:mt-2 lg:flex-col lg:gap-1.5 lg:overflow-visible lg:px-4"
         >
           {WORKSPACES.map(renderNavItem)}
           <div className="hidden lg:my-3 lg:block lg:border-t lg:border-[var(--line)]" />
@@ -125,30 +129,35 @@ export default function Layout({
 
         <div className="hidden mt-auto border-t border-[var(--line)] px-6 py-5 lg:block">
           <p className="eyebrow">Runtime</p>
-          <div className="mt-3 flex items-center gap-2 text-xs">
+          <div className="status-pill mt-3 w-full">
             <span className="signal-dot" data-tone={apiConnected ? "positive" : "warning"} />
             <span>{apiConnected ? `API connected · ${modelsReady}/3 models` : "API not connected"}</span>
           </div>
-          <p className="muted mt-2 text-[11px] leading-relaxed">
+          <p className="muted mt-3 text-[0.78rem] leading-relaxed">
             {assessmentsCount} assessment{assessmentsCount === 1 ? "" : "s"} in this session
           </p>
-          <p className="faint mono mt-3 text-[10px]">v{config?.api.version ?? "—"}</p>
+          <p className="faint mono mt-3 text-[0.75rem]">v{config?.api.version ?? "—"}</p>
         </div>
       </aside>
 
-      <div className="min-w-0 lg:ml-72">
-        <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]/95 px-5 py-4 backdrop-blur-sm sm:px-8 lg:px-10">
+      <div className="min-w-0 lg:ml-[268px]">
+        <header className="topbar sticky top-0 z-20 border-b border-[var(--line)] px-5 py-4 sm:px-8 lg:px-10">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="mono text-[10px] uppercase tracking-[0.2em] text-[var(--accent)]">
-                {current.index} / {current.label}
-              </p>
-              <p className="muted mt-1 text-[11px]">
-                Deterministic pipeline · frozen artifacts · educational outputs
-              </p>
+            <div className="flex items-center gap-3">
+              <span className="rail-mark !size-8 !rounded-[10px] !text-[0.8rem] lg:hidden" aria-hidden>
+                <Scan className="size-4" />
+              </span>
+              <div>
+                <p className="text-[0.78rem] font-semibold tracking-[0.04em] text-[var(--accent)]">
+                  {current.index} / {current.label}
+                </p>
+                <p className="muted mt-0.5 text-[0.78rem]">
+                  Deterministic pipeline · frozen artifacts · educational outputs
+                </p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="tag">
+              <span className="status-pill">
                 <span className="signal-dot" data-tone={apiConnected ? "positive" : "warning"} />
                 {apiConnected ? "API online" : "API offline"}
               </span>
@@ -159,11 +168,11 @@ export default function Layout({
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto max-w-[1500px] px-5 py-8 sm:px-8 lg:px-10">
+        <main id="main-content" className="mx-auto max-w-[1320px] px-5 py-9 sm:px-8 lg:px-10 lg:py-12">
           {children}
         </main>
 
-        <footer className="mx-auto max-w-[1500px] border-t border-[var(--line)] px-5 py-6 text-[11px] leading-relaxed text-[var(--faint)] sm:px-8 lg:px-10">
+        <footer className="mx-auto max-w-[1320px] border-t border-[var(--line)] px-5 py-6 text-[0.78rem] leading-relaxed text-[var(--faint)] sm:px-8 lg:px-10">
           Probabilities are model outputs. Thresholds were fixed on validation data. Policy recommendations are
           configurable, educational, and never lending decisions. No training label is disclosed.
         </footer>
