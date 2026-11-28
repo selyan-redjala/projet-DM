@@ -182,7 +182,7 @@ export interface RuntimeConfig {
   };
   api: {
     version: string;
-    project_root: string;
+    project_root: string | null;
   };
 }
 

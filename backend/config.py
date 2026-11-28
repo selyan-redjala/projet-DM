@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from typing import Tuple
+from dataclasses import dataclass, field
+from typing import Optional, Tuple
+
+from backend.security import RateLimitConfig
 
 try:
     from dotenv import load_dotenv
@@ -19,6 +21,8 @@ class Settings:
 
     cors_origins: Tuple[str, ...]
     api_title: str = "Credit Risk Multi-Agent API"
+    operator_token: Optional[str] = None
+    rate_limits: RateLimitConfig = field(default_factory=RateLimitConfig)
 
     @classmethod
     def load(cls) -> "Settings":
@@ -33,4 +37,8 @@ class Settings:
             for origin in raw_origins.split(",")
             if origin.strip()
         )
-        return cls(cors_origins=origins)
+        return cls(
+            cors_origins=origins,
+            operator_token=os.getenv("OPERATOR_TOKEN", "").strip() or None,
+            rate_limits=RateLimitConfig.from_env(),
+        )

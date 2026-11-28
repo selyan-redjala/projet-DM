@@ -194,3 +194,45 @@ class DiagnosticsService:
             status["message"] = f"Reachability probe failed: {type(exc).__name__}."
         status["checked_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
         return status
+
+    @staticmethod
+    def public_summary(result: Dict[str, Any], llm_service: Any) -> Dict[str, Any]:
+        """Return the frontend's response shape without operational details.
+
+        Public callers see readiness booleans and safe statuses, but never error
+        strings, provider/model/base URL, available models, or a live probe.
+        """
+        public_agents: Dict[str, Any] = {}
+        for name, agent in (result.get("agents") or {}).items():
+            if not isinstance(agent, dict):
+                continue
+            public_agent: Dict[str, Any] = {
+                "artifacts_present": {
+                    str(key): bool(value)
+                    for key, value in (agent.get("artifacts_present") or {}).items()
+                },
+                "artifact_ready": bool(agent.get("artifact_ready")),
+                "preprocessing_ready": bool(agent.get("preprocessing_ready")),
+                "model_loaded": bool(agent.get("model_loaded")),
+                "inference_ready": bool(agent.get("inference_ready")),
+            }
+            observed = agent.get("observed_status")
+            if isinstance(observed, str):
+                public_agent["observed_status"] = observed
+            public_agents[name] = public_agent
+
+        checked_at = result.get("checked_at")
+        return {
+            "checked_at": checked_at,
+            "method": "public_summary",
+            "agents": public_agents,
+            "llm": {
+                "configured": bool(getattr(llm_service, "is_configured", False)),
+                "provider": None,
+                "model": None,
+                "base_url": None,
+                "reachability": "operator_only",
+                "message": "Provider details and live probes are available to trusted operators only.",
+                "checked_at": checked_at,
+            },
+        }

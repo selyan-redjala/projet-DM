@@ -14,13 +14,19 @@ Two JSON shapes are in use. Application-level failures use the envelope:
 {"error": "<code>", "message": "<description>"}
 ```
 
-| HTTP | `error` | Cause |
+| HTTP | `error` | Public `message` |
 |---|---|---|
-| 400 | `invalid_request` | ValueError from coordinator or payload validation |
-| 404 | `not_found` | Unknown scenario or applicant |
-| 422 | `validation_error` | Pydantic validation failure, including unknown keys or `TARGET` |
-| 503 | `artifact_or_data_unavailable` | Missing saved artifact or dataset |
-| 500 | `internal_error` | Unexpected exception; message includes exception type |
+| 400 | `invalid_request` | `The request could not be processed.` |
+| 404 | `not_found` | `The requested resource was not found.` |
+| 422 | `validation_error` | Sanitized field locations, error types and generic Pydantic messages |
+| 429 | `detail` only | Per-client rate limit exceeded; includes `Retry-After` |
+| 503 | `artifact_or_data_unavailable` | `A required artifact or dataset is unavailable.` |
+| 500 | `internal_error` | `An internal error occurred.` |
+
+Exception text, filesystem paths and submitted input values are never echoed in
+public responses. They are recorded privately through Python logging.
+Validation errors retain field locations and safe messages, but omit Pydantic's
+`input` and `ctx` fields, which can contain submitted values.
 
 Some endpoint-level failures raise FastAPI `HTTPException` instead:
 
@@ -30,8 +36,33 @@ Some endpoint-level failures raise FastAPI `HTTPException` instead:
 
 This applies to an unknown document id on `GET /api/docs/{document_id}` (404)
 and to preprocessing failures on `POST /api/preview/profile` and
-`POST /api/preview/transaction` (422). A malformed JSON body or unknown field on
-those same preview endpoints still uses the `validation_error` envelope above.
+`POST /api/preview/transaction` (422); those details are generic and equally
+sanitized. A malformed JSON body or unknown field on those same preview endpoints
+still uses the `validation_error` envelope above.
+
+## Access and rate limits
+
+Read-only educational endpoints (`health`, `config`, `metrics`, `catalog`,
+`docs`, `scenarios`) are public. Expensive endpoints are also public but are
+throttled per directly connected TCP client in one process: evaluation `30/min`,
+synthetic generation `60/min`, previews `60/min`, explanations `15/min`, and
+diagnostics `10/min`. Overrides are read from `RATE_LIMIT_*_PER_MINUTE`. Buckets
+are bounded and expired entries are swept under a lock; the most recently active
+clients are retained when the bound is reached.
+
+**Reverse proxy:** the limiter ignores `X-Forwarded-For`, `X-Real-IP` and similar
+headers because callers can spoof them. All clients behind a single proxy may
+therefore share one bucket unless the trusted proxy is configured to identify the
+real peer. In production, strip or overwrite forwarding headers only at the
+trusted hop, enforce the same limits at the proxy/edge, and do not rely on
+in-process counters across multiple workers or hosts.
+
+`GET /api/diagnostics` returns a redacted summary to public callers. Full
+operational details, error strings, provider/model/base URL, available-model
+lists, `refresh=true`, and `probe_llm=true` require
+`Authorization: Bearer <OPERATOR_TOKEN>`. If `OPERATOR_TOKEN` is unset, operator
+mode is disabled. Public requests that pass `refresh` or `probe_llm` still
+receive a safe summary and do not trigger live probes.
 
 ## Endpoints
 
@@ -51,12 +82,15 @@ those same preview endpoints still uses the `validation_error` envelope above.
 | `POST` | `/api/synthetic/history` | Generate a deterministic label-free monthly history | No |
 | `POST` | `/api/preview/profile` | Run fitted profile preprocessing without scoring | No |
 | `POST` | `/api/preview/transaction` | Run fitted GRU preprocessing without scoring | TensorFlow preprocessing |
-| `GET` | `/api/diagnostics` | Live artifact and inference probes | No, unless `probe_llm=true` |
+| `GET` | `/api/diagnostics` | Public readiness summary; operator-only live probes | No publicly; operators only with `refresh=true`/`probe_llm=true` |
 | `POST` | `/api/assistant/explain` | Explain a restricted frozen-output snapshot | No |
 
 ## `GET /api/health`
 
-Presence check only: it reports saved artifact paths, not live model inference.
+Presence check only: it reports artifact presence flags, not live model inference.
+The `explanation_provider` object keeps `configured`, `provider` and `model`
+for shape compatibility, but `provider` and `model` are always `null` for public
+callers. Provider identity is operator-only via authenticated diagnostics.
 
 ```json
 {
@@ -77,16 +111,20 @@ Presence check only: it reports saved artifact paths, not live model inference.
 
 ## `GET /api/config`
 
-Returns `policy` (rule name and margins), `explanation` (provider, model, base
-URL, configured flag) and `api` (version and `project_root`). No credentials are
-included. `project_root` is a local absolute path and should be reviewed before
-external deployment.
+Returns `policy` (rule name and margins), `explanation` (configured flag plus
+`provider`, `model` and `base_url` keys) and `api` (version and `project_root`).
+No credentials, provider names, model names, base URLs or local paths are
+included in public responses: `project_root`, `provider`, `model` and `base_url`
+are always `null`, while `configured` remains a boolean for the frontend. Full
+provider details stay in authenticated operator diagnostics.
 
 ## `GET /api/metrics`
 
 Returns `transaction`, `profile` and `decision` blocks read from saved JSON
 artifacts; nothing is recomputed. Transaction precision/recall/F1 at the frozen
-threshold are kept separate from Keras `@0.5` metrics.
+threshold are kept separate from Keras `@0.5` metrics. The `raw` field remains
+present but is always `null`; `source` is a fixed artifact label rather than an
+absolute path. Aggregate values and thresholds are unchanged.
 
 ```json
 {
@@ -188,10 +226,12 @@ with HTTP 422.
 
 ## `GET /api/diagnostics`
 
-Supports `refresh=true` to force a live probe and `probe_llm=true` to contact the
-configured explanation provider. By default it reports cached artifact state
-without a network call. Artifact readiness and live inference readiness are
-reported separately.
+Public callers receive the same response shape with `method: "public_summary"`,
+readiness booleans, and safe observed statuses. No error strings, provider/model/
+base URL, available models, or live probes are returned. Operators sending a
+valid bearer token receive the full cached probe, and then `refresh=true` forces
+a live probe or `probe_llm=true` contacts the configured provider. Artifact
+readiness and live inference readiness are reported separately.
 
 ## `POST /api/assistant/explain`
 
@@ -231,6 +271,15 @@ Permitted stage fields are `status`, `default_probability`, `threshold`,
   "message": "No explanation provider is configured; using deterministic summary."
 }
 ```
+
+At the public API boundary, `provider` and `model` are always `null`, even when
+generation succeeds. Provider-derived messages, URLs, hostnames, exception text
+and prompt metadata are never returned. A successful generated explanation keeps
+only its validated `summary`, `observations`, `caveats` and the frozen
+`recommendation`; on provider failure the endpoint returns the deterministic
+summary with the fixed message `Explanation provider is unavailable; showing a
+deterministic summary.` Provider details may remain inside the explanation
+service for internal diagnostics, but they are not public.
 
 The recommendation is always copied from the frozen policy output; an LLM never
 changes a probability, threshold, class or recommendation.

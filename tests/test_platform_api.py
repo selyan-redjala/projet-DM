@@ -175,7 +175,12 @@ def test_diagnostics_separate_artifacts_from_live_inference(monkeypatch) -> None
     assert profile["artifact_ready"] is True
     assert profile["inference_ready"] is False
     assert data["agents"]["decision_agent"]["inference_ready"] is True
-    assert data["llm"]["reachability"] == "not_configured"
+    # Public callers get a redacted summary; live provider status is operator-only.
+    assert data["method"] == "public_summary"
+    assert data["llm"]["reachability"] == "operator_only"
+    assert data["llm"]["provider"] is None
+    assert data["llm"]["model"] is None
+    assert data["llm"]["base_url"] is None
     assert data["llm"]["checked_at"]
 
 

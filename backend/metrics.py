@@ -55,7 +55,7 @@ class MetricsService:
         at_threshold = ((test.get("classification_report") or {}).get("Payment difficulties") or {})
         model_selection = _first(report, "model_selection", default={}) or {}
         return {
-            "source": str(EVALUATION_REPORT_PATH) if report is not None else None,
+            "source": "transaction_evaluation_report.json" if report is not None else None,
             "available": report is not None,
             "threshold": _first(test, "threshold", default=_first(validation, "optimal_threshold")),
             "validation": {
@@ -77,7 +77,9 @@ class MetricsService:
                 "precision_at_default_05": _first(test_metrics, "precision"),
                 "recall_at_default_05": _first(test_metrics, "recall"),
             },
-            "raw": report,
+            # Raw saved reports are intentionally omitted; aggregate values above
+            # are read from the same artifacts without changing any calculation.
+            "raw": None,
         }
 
     def _profile(self) -> Dict[str, Any]:
@@ -86,7 +88,11 @@ class MetricsService:
         config = _load(PROFILE_MODEL_CONFIG_PATH)
         selected = _first(validation, "selected", default={}) or {}
         return {
-            "source": str(PROFILE_VALIDATION_METRICS_PATH),
+            "source": (
+                "profile_validation_metrics.json"
+                if validation is not None or test is not None
+                else None
+            ),
             "available": validation is not None or test is not None,
             "threshold": _first(
                 config,
@@ -105,7 +111,7 @@ class MetricsService:
                 "recall": _first(test, "recall"),
                 "f1_score": _first(test, "f1_score"),
             },
-            "raw": {"validation": validation, "test": test, "config": config},
+            "raw": None,
         }
 
     def _decision(self) -> Dict[str, Any]:
@@ -117,7 +123,11 @@ class MetricsService:
         val_metrics = _first(validation, "metrics", default={}) or {}
         test_metrics = _first(test, "metrics", default={}) or {}
         return {
-            "source": str(paths["validation_metrics"]),
+            "source": (
+                "decision_validation_metrics.json"
+                if config is not None or validation is not None or test is not None
+                else None
+            ),
             "available": config is not None or validation is not None or test is not None,
             "threshold": _first(config, "selected_threshold", default=_first(validation, "selected_threshold")),
             "validation": {
@@ -132,5 +142,5 @@ class MetricsService:
                 "recall": _first(test_metrics, "recall"),
                 "f1_score": _first(test_metrics, "f1_score"),
             },
-            "raw": {"validation": validation, "test": test, "config": config},
+            "raw": None,
         }
